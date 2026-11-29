@@ -211,6 +211,7 @@ def test_embeds_card_text_tokens_become_emojis(cards, guild):
         seen |= tokens
         emojied = fields(krcg_bot._build_embeds(guild, card)[0])["Card Text"]
         assert not re.search(r"\[[A-Za-z]+\]", emojied), (card.full_name, emojied)
+        assert emojied.count("<:") >= len(tokens), (card.full_name, emojied)
     # Also verify a card without guild emojis leaves [tokens] untouched.
     card = find(cards, lambda c: re.search(r"\[[A-Za-z]+\]", c.text))
     plain = fields(krcg_bot._build_embeds(None, card)[0])["Card Text"]
