@@ -635,9 +635,11 @@ async def _local_http(routes: dict[str, typing.Callable]):
 
 def test_forum_answer_embed_holds_discord_limits():
     """Rulings answer embeds respect Discord title, description, and total-char ceilings."""
+    multi_para = "Yes.\n\n" + ("Sentence about a ruling. " * 250).strip()
     for text in (
         "Yes. [LSJ 20020501](https://usenet.krcg.org/t/M1snoR2msbQ/#m0)",
         ("Sentence about a ruling. " * 250).strip(),
+        multi_para,
         "x" * (DESCRIPTION + 500),
     ):
         embed = krcg_bot._build_answer_embed(text)
@@ -647,6 +649,7 @@ def test_forum_answer_embed_holds_discord_limits():
         assert embed.footer and embed.footer.text
         if len(text) > DESCRIPTION:
             assert (embed.description or "").endswith("…")
+    assert len(krcg_bot._build_answer_embed(multi_para).description or "") > DESCRIPTION - 100
 
 
 def test_forum_rules_answer_skips_when_api_key_unset(monkeypatch):
@@ -697,9 +700,12 @@ def test_forum_rules_answer_grounded_and_no_rules_question_skip(monkeypatch, car
             assert seen["llm"][0]["model"] == "gemini-3.5-flash-lite"
             assert seen["llm"][0]["reasoning_effort"] == "medium"
 
-            llm_reply = "NO_RULES_QUESTION"
-            skipped = await krcg_bot._answer_rules_question("Trade binder", "Looking for cards", [])
-            assert skipped is None
+            for sentinel in ("NO_RULES_QUESTION", "```\nNO_RULES_QUESTION\n```"):
+                llm_reply = sentinel
+                skipped = await krcg_bot._answer_rules_question(
+                    "Trade binder", "Looking for cards", []
+                )
+                assert skipped is None
 
     asyncio.run(run())
 

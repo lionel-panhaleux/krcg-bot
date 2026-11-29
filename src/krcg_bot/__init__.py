@@ -1071,7 +1071,7 @@ async def _ask_llm(session: aiohttp.ClientSession, question: str, rules_case: st
     if not isinstance(content, str):
         return None
     answer = content.strip()
-    if not answer or answer.strip(" .`*\"'") == NO_RULES_QUESTION:
+    if not answer or NO_RULES_QUESTION in answer:
         return None
     return answer
 
@@ -1105,8 +1105,9 @@ async def _answer_rules_question(title: str, body: str, cards: list[krcg.Card]) 
 def _build_answer_embed(answer: str) -> hikari.Embed:
     description = answer.strip()
     if len(description) > MAX_EMBED_DESCRIPTION:
-        head, _ = _split_text(description, MAX_EMBED_DESCRIPTION - 1)
-        description = head.rstrip() + "…"
+        limit = MAX_EMBED_DESCRIPTION - 1
+        cut = max(description.rfind("\n", 0, limit), description.rfind(" ", 0, limit))
+        description = description[: cut if cut > 0 else limit].rstrip() + "…"
     embed = hikari.Embed(title="Rulings Answer", description=description, color=DEFAULT_COLOR)
     embed.set_footer("Grounded in Primogen (mcp.krcg.org) · AI-summarized — verify cited rulings")
     return embed
