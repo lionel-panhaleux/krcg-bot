@@ -27,6 +27,8 @@ Python ≥ 3.13, `uv_build` backend, src layout. Runtime dependencies: `aiohttp`
   production token.
 - `PYTHONOPTIMIZE` — set (production sets `1`), `__debug__` is false and logging is INFO; unset, logging is DEBUG,
   every query included.
+- `KRCG_BOT_STATE` — path to the JSON file storing opted-in forum channel IDs (default `state.json` in the working
+  directory; production sets `/var/lib/krcg-bot/state.json` via systemd `StateDirectory=krcg-bot`).
 
 ## CI
 
@@ -66,7 +68,8 @@ and connects as `deploy` (`DEPLOY_USER` overrides), which needs passwordless sud
   readable by anyone who can run `systemctl cat`. Neither it nor the unit is written with a backup, so a rotation leaves
   no old token behind.
 - unit `/etc/systemd/system/krcg-bot.service`: `Restart=always`, `RestartSec=5`, `PYTHONOPTIMIZE=1`,
-  `TMPDIR=/opt/krcg-bot/cache` ([hazards.md](hazards.md#krcg-corpus-loading--couplings)), and **`RuntimeMaxSec=1d`** —
+  `TMPDIR=/opt/krcg-bot/cache` ([hazards.md](hazards.md#krcg-corpus-loading--couplings)), `StateDirectory=krcg-bot`
+  with `KRCG_BOT_STATE=/var/lib/krcg-bot/state.json`, and **`RuntimeMaxSec=1d`** —
   the daily restart is the corpus refresh. Dropping either of the last two is a silent regression: a stale corpus, or a
   DEBUG journal. `journalctl -u krcg-bot.service`; `server-setup`'s Alloy ships the journal to Grafana Cloud Loki.
 

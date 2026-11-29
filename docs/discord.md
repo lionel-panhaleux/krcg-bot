@@ -55,3 +55,16 @@ recorded **"unverified"**, never "undocumented".
 
 Title ≤256, description ≤4096, field name ≤256, field value ≤1024, ≤10 embeds and ≤6000 characters in total per message.
 [message#embed-object-embed-limits](https://docs.discord.com/developers/resources/message#embed-object-embed-limits)
+
+## Forums & Gateway intents
+
+- **`MESSAGE_CONTENT` (`1 << 15`) is a privileged intent.** Without it enabled in the Developer Portal (and approved
+  for verified / 100+ server apps), `message.content` arrives empty across Gateway and REST except for messages the bot
+  sends, DMs, or messages that `@mention` the bot. Thread titles (`channel.name`) do not require it.
+  [gateway#message-content-intent](https://docs.discord.com/developers/events/gateway#message-content-intent),
+  [you-might-not-need-a-privileged-intent](https://docs.discord.com/developers/gateway/you-might-not-need-a-privileged-intent)
+- **Forum opening posts share their ID with the thread.** Creating a thread in a `GUILD_FORUM` (type `15`) channel
+  creates an opening message with `message.id == thread.id` and fires both `THREAD_CREATE` and `MESSAGE_CREATE`.
+  Listening on `MESSAGE_CREATE` with `message_id == channel_id` runs once on new threads only and ignores replies.
+  [topics/threads#forums](https://docs.discord.com/developers/topics/threads#forums),
+  [resources/channel#start-thread-in-forum-or-media-channel](https://docs.discord.com/developers/resources/channel#start-thread-in-forum-or-media-channel)

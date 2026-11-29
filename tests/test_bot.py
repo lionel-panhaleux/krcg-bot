@@ -411,3 +411,134 @@ def test_autocomplete_answers_empty_when_it_cannot(cards, monkeypatch):
         assert complete("blood") == []
     finally:
         krcg_bot._autocomplete_cache.cache_clear()
+
+
+# ######################################################################### forum auto-post
+def test_forum_state_roundtrip(tmp_path, monkeypatch):
+    """Opted-in forum channel IDs persist across restarts via the JSON state file."""
+    state_file = tmp_path / "state.json"
+    monkeypatch.setenv("KRCG_BOT_STATE", str(state_file))
+    saved = set(krcg_bot.FORUM_CHANNELS)
+    try:
+        krcg_bot._load_state()
+        assert krcg_bot.FORUM_CHANNELS == set()
+
+        krcg_bot.FORUM_CHANNELS.update({hikari.Snowflake(111), hikari.Snowflake(222)})
+        krcg_bot._save_state()
+        assert state_file.is_file()
+
+        krcg_bot.FORUM_CHANNELS.clear()
+        krcg_bot._load_state()
+        assert krcg_bot.FORUM_CHANNELS == {hikari.Snowflake(111), hikari.Snowflake(222)}
+    finally:
+        krcg_bot.FORUM_CHANNELS.clear()
+        krcg_bot.FORUM_CHANNELS.update(saved)
+
+
+def test_forum_extract_matches_names_and_variants(cards):
+    """Free-text extraction finds full, The-stripped, comma-prefix, and variant names."""
+    the_card = find(
+        cards,
+        lambda c: c.printed_name.startswith("The ") and len(c.printed_name.split()) >= 3,
+    )
+    comma_card = find(
+        cards,
+        lambda c: (
+            "," in c.printed_name
+            and len(c.printed_name.split(",", 1)[0].split()) >= 2
+            and not c.printed_name.startswith("The ")
+        ),
+    )
+    short_the = the_card.printed_name.removeprefix("The ")
+    short_comma = comma_card.printed_name.split(",", 1)[0]
+    matched = krcg_bot._extract_cards(
+        f"{short_the} + {short_comma}",
+        f"Question about {short_the.lower()} and {short_comma.lower()}.",
+    )
+    matched_ids = {c.id for c in matched}
+    assert the_card.id in matched_ids
+    assert comma_card.id in matched_ids
+
+    # Bare printed_name returns ambiguous variants; explicit unique_name narrows to that variant.
+    multi = find(
+        cards,
+        lambda c: (
+            len(c.variants) >= 1 and c.unique_name != c.printed_name and " " in c.printed_name
+        ),
+    )
+    bare = krcg_bot._extract_cards(multi.printed_name)
+    assert len(bare) >= 2
+    assert multi.id in {c.id for c in bare}
+    exact = krcg_bot._extract_cards(multi.unique_name)
+    assert [c.id for c in exact] == [multi.id]
+
+
+def test_forum_extract_skips_disciplines_and_lowercase_short_words(cards):
+    """Discipline masters never match bare; short single-word cards require capitalization."""
+    disc = find(cards, lambda c: krcg_bot._is_discipline_master(c) and " " not in c.printed_name)
+    short = find(
+        cards,
+        lambda c: (
+            " " not in c.printed_name
+            and c.printed_name.isascii()
+            and c.printed_name.isalpha()
+            and len(c.printed_name) <= 4
+        ),
+    )
+    assert disc.id not in {
+        c.id for c in krcg_bot._extract_cards(disc.printed_name, disc.printed_name)
+    }
+    assert short.id not in {
+        c.id
+        for c in krcg_bot._extract_cards(
+            "combat question", f"can I {short.printed_name.lower()} it?"
+        )
+    }
+    assert short.id in {c.id for c in krcg_bot._extract_cards(short.printed_name)}
+
+
+def test_forum_extract_fuzzy_typo_in_title(cards):
+    """Close typos in a thread title still resolve to the intended card."""
+    card = find(
+        cards,
+        lambda c: (
+            len(c.printed_name.split()) >= 2
+            and c.printed_name.isascii()
+            and len(c.printed_name) >= 16
+            and "(" not in c.printed_name
+        ),
+    )
+    typo = card.printed_name[:-2] + card.printed_name[-1]
+    assert typo != card.printed_name
+    matched = krcg_bot._extract_cards(typo)
+    assert card.id in {c.id for c in matched}
+
+
+def test_forum_extract_caps_at_limit(cards):
+    """A decklist or long post never floods a thread past MAX_FORUM_CARDS."""
+    multi = sorted(
+        (
+            c
+            for c in cards.cards()
+            if len(c.printed_name.split()) >= 3 and "(" not in c.printed_name
+        ),
+        key=lambda c: c.id,
+    )[: krcg_bot.MAX_FORUM_CARDS + 5]
+    body = " / ".join(c.printed_name for c in multi)
+    assert len(krcg_bot._extract_cards("", body)) == krcg_bot.MAX_FORUM_CARDS
+
+
+def test_forum_batch_embeds_hold_discord_limits(cards):
+    """Batched multi-card messages stay within Discord's 10-embed and 6000-char limits."""
+    heavy = sorted(
+        cards.cards(),
+        key=lambda c: sum(len(r.text) for r in c.rulings),
+        reverse=True,
+    )[: krcg_bot.MAX_FORUM_CARDS]
+    batches = krcg_bot._batch_embeds(None, heavy)
+    assert batches
+    for batch in batches:
+        assert len(batch) <= EMBEDS
+        assert embed_length(batch) <= EMBED_TOTAL
+    expected_total = sum(len(krcg_bot._build_embeds(None, c)) for c in heavy)
+    assert sum(len(b) for b in batches) == expected_total

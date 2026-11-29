@@ -9,6 +9,7 @@ dist/
 # test
 .pytest_cache/
 .env
+state.json
 
 # deploy — the decrypted vault password (age-decrypt secrets/vault-pass.age into it)
 ansible/.vault_pass

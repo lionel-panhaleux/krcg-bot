@@ -10,9 +10,21 @@ the `krcg` package ([corpus.md](corpus.md)). The bot ships no card data of its o
 
 ## Capabilities
 
-**`/card name [public]`** — the one global slash command. `name` (at least 3 characters) is
+**`/card name [public]`** — the player-facing global slash command. `name` (at least 3 characters) is
 autocompleted; `public` defaults to false. The answer is **ephemeral unless `public`** is set. A name
 that is not a card is refused ephemerally: "Unknown card: use the completion!".
+
+**`/forum action channel`** — admin slash command (`MANAGE_CHANNELS` permission) to `enable` or
+`disable` automatic card embeds on a guild forum channel (`GUILD_FORUM`). Opted-in channel IDs are
+persisted in a local JSON state file (`KRCG_BOT_STATE`, default `state.json`).
+
+**Forum auto-post.** When a human opens a new thread in an opted-in forum channel, the bot scans the
+thread title and opening post (never follow-up replies) for card names in free text — no special
+syntax. It normalizes accents/punctuation/trademarks, resolves `The`-stripped and comma-prefix short
+forms, includes ambiguous variants and close title typos/prefixes, and skips discipline master cards
+and lowercase short/common prose words. Up to **5** matched cards are posted publicly with their
+normal image + rulings embeds (batched within Discord's 10-embed / 6000-character limits) and **no
+buttons**.
 
 **Autocomplete.** Up to **25** card full names matching the typed text. Every card in the corpus is
 offered when its full name is typed. An empty name, or a corpus not yet loaded, answers no choices
@@ -46,13 +58,17 @@ commands at once answers "Error: too many commands, wait a bit and try again."; 
 
 ## Deliberately not
 
-- **Nothing posts publicly without an explicit act** — `public`, or Make public. Ephemeral by default
-  is the feature: the bot must not spam a channel.
-- **No per-server configuration.**
+- **Nothing posts publicly without an explicit act** — `public`, or Make public for `/card`. Ephemeral
+  by default is the feature: the bot must not spam a channel. **Scoped exception (2026-11-29):**
+  admins may opt specific forum channels in via `/forum enable`, where opening a new thread triggers
+  card embeds once from the opening post only.
+- **Minimal per-server configuration (2026-11-29):** only guild emojis and `/forum` channel opt-in;
+  nothing else is configurable.
 - **Display and navigation only.** Deck building, tournament tooling and rulings authoring live in
   the sibling projects (`krcg`, archon, the rulings list).
 - **No self-hosting, no PyPI package** — one hosted instance ([principles.md](principles.md#releases-and-deploys)).
-- **No database**, and no state a restart cannot rebuild ([principles.md](principles.md#state)).
+- **No database** ([principles.md](principles.md#state)) — persistent state is limited to one atomic
+  JSON file of opted-in forum channel IDs.
 
 ## Governance
 

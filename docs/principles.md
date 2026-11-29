@@ -41,9 +41,9 @@ raise `CommandFailed`: a bare `CARDS[id]` or `int()` would show "Command error" 
 
 ## State
 
-**No database, and no state a restart cannot rebuild** (2026-07-27). The corpus reloads on start and buttons carry their
-own trail, so hosting needs no persistence layer. In-memory state is limited to what a restart may lose: guild emojis,
-expiry watchers, and the autocomplete cache.
+**No database** (2026-07-27, narrowed 2026-11-29). Persistent state is limited to one atomic JSON file
+(`KRCG_BOT_STATE`) holding opted-in forum channel IDs. Everything else reloads on start or lives in memory as state a
+restart may lose: the corpus, guild emojis, expiry watchers, and the autocomplete cache.
 
 ## Testing
 
@@ -60,8 +60,9 @@ never internals that calcify implementation.
   local loaders ([hazards.md](hazards.md#krcg-corpus-loading--couplings)), and `FakeInteraction` stands in for
   `AutocompleteInteraction` (signature pinned by a test). The suite never reaches Discord.
 - **What the suite does not cover** is verified another way or noted as unverified: expiry-watcher timing races are
-  driven under a virtual clock outside the suite; `card`, `switch_card`, and `make_public` handlers are verified via
-  `mise run serve` against a test guild; `load_cards()`'s id-width guard ships untested because only a synthetic card hits it.
+  driven under a virtual clock outside the suite; `card`, `forum`, `on_message`, `switch_card`, and `make_public`
+  handlers are verified via `mise run serve` against a test guild; `load_cards()`'s id-width guard ships untested
+  because only a synthetic card hits it.
 - **Weakening or deleting a test is an egress rejection** unless the `docs/`-declared behaviour changed (or `/upkeep`
   curates a redundant test).
 

@@ -16,6 +16,10 @@ Non-local traps across subsystems. Read the section for any subsystem before tou
 - **`hikari` 2.5 validates only that a row's components share a type.** Over-full rows (>5 rows, >5 buttons/row, >80-char
   label, >100-char `custom_id`) or duplicate `custom_id`s reach Discord and 400 the whole interaction; `_build_components`
   enforces every ceiling itself.
+- **`MESSAGE_CONTENT` privileged intent must be enabled in the Discord Developer Portal** for both dev and prod apps;
+  without it, connecting with `Intents.MESSAGE_CONTENT` fails with a disallowed-intents close code.
+- **`hikari` 2.5 `GuildMessageCreateEvent.get_channel()` does not cache threads.** `on_message` fetches the thread via
+  `bot.rest.fetch_channel(event.channel_id)` (gated behind `message_id == channel_id` so only opening posts hit REST).
 
 ## Button trails & expiry
 

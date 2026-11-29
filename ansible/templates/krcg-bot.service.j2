@@ -16,6 +16,8 @@ Environment=PYTHONOPTIMIZE=1
 # krcg caches the corpus under TMPDIR; a /tmp file owned by another user is
 # unwritable, and krcg silently falls back to *reading* it — stale forever
 Environment=TMPDIR={{ cache_dir }}
+StateDirectory={{ service_user }}
+Environment=KRCG_BOT_STATE=/var/lib/{{ service_user }}/state.json
 # not Environment=: an inline token is readable by anyone who can run systemctl cat
 EnvironmentFile={{ env_file }}
 ExecStart={{ app_dir }}/venv/bin/krcg-bot

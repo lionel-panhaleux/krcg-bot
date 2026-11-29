@@ -1,9 +1,13 @@
 import asyncio
 import datetime
+import difflib
 import functools
+import json
 import logging
 import os
+import pathlib
 import re
+import tempfile
 import typing
 import urllib.parse
 
@@ -11,13 +15,17 @@ import aiohttp
 import hikari
 import krcg
 import krcg.models
+import unidecode
 from hikari.api import MessageActionRowBuilder
 from hikari.impl.special_endpoints import AutocompleteChoiceBuilder
 
 logger = logging.getLogger()
 logging.basicConfig(format="[%(levelname)7s] %(message)s")
 
-bot = hikari.GatewayBot(os.getenv("DISCORD_TOKEN") or "")
+bot = hikari.GatewayBot(
+    os.getenv("DISCORD_TOKEN") or "",
+    intents=hikari.Intents.ALL_UNPRIVILEGED | hikari.Intents.MESSAGE_CONTENT,
+)
 
 CARDS: krcg.CardDict = krcg.CardDict()
 
@@ -27,11 +35,36 @@ COMPONENTS_TIMEOUT = 300
 TOKEN_LIFETIME = 900
 TOKEN_MARGIN = 30
 
-# Discord component ceilings (breaching any 400s the interaction).
+# Discord component and embed ceilings (breaching any 400s the request).
 BUTTONS_PER_ROW = 5
 MAX_ACTION_ROWS = 5
 LABEL_MAX = 80
 CUSTOM_ID_MAX = 100
+MAX_EMBEDS = 10
+MAX_EMBED_CHARS = 6000
+MAX_FORUM_CARDS = 5
+
+# Common 5+ char English words that are also 1-word card names: require capitalization.
+_COMMON_SINGLE_WORDS = frozenset(
+    {
+        "angel",
+        "dodge",
+        "flash",
+        "haunt",
+        "pursuit",
+        "rebel",
+        "rogue",
+        "surge",
+        "swarm",
+        "thing",
+        "unity",
+    }
+)
+
+FORUM_CHANNELS: set[hikari.Snowflake] = set()
+_CARD_INDEX: dict[tuple[str, ...], list[krcg.Card]] = {}
+_MAX_NAME_WORDS: int = 0
+_FUZZY_KEYS: list[str] = []
 
 # Fixed-width 6-digit ids with no separator; bump version char on encoding change.
 ID_WIDTH = 6
@@ -86,7 +119,32 @@ async def on_ready(event: hikari.StartedEvent) -> None:
                 description="Display publicly",
                 is_required=False,
             )
+        ),
+        bot.rest.slash_command_builder(
+            "forum", "Enable or disable automatic card embeds on new forum threads"
         )
+        .set_default_member_permissions(hikari.Permissions.MANAGE_CHANNELS)
+        .add_option(
+            hikari.CommandOption(
+                type=hikari.OptionType.STRING,
+                name="action",
+                description="Enable or disable auto-posting in this forum",
+                is_required=True,
+                choices=[
+                    hikari.CommandChoice(name="enable", value="enable"),
+                    hikari.CommandChoice(name="disable", value="disable"),
+                ],
+            )
+        )
+        .add_option(
+            hikari.CommandOption(
+                type=hikari.OptionType.CHANNEL,
+                name="channel",
+                description="The forum channel to configure",
+                is_required=True,
+                channel_types=[hikari.ChannelType.GUILD_FORUM],
+            )
+        ),
     ]
     try:
         registered_commands = await bot.rest.fetch_application_commands(
@@ -209,11 +267,13 @@ async def load_cards() -> None:
             raise RuntimeError(
                 f"Card id {card_data.id} does not fit {ID_WIDTH} digits: buttons cannot spell it"
             )
+    _build_card_index()
     logger.info("Loaded %s cards", len(CARDS))
 
 
 def main() -> None:
     logger.setLevel(logging.DEBUG if __debug__ else logging.INFO)
+    _load_state()
     asyncio.run(load_cards())
     bot.run()
     # Reset log level so tests are not affected.
@@ -635,8 +695,284 @@ COLOR_MAP = {
 }
 
 
+def _state_path() -> pathlib.Path:
+    return pathlib.Path(os.getenv("KRCG_BOT_STATE") or "state.json")
+
+
+def _load_state() -> None:
+    FORUM_CHANNELS.clear()
+    path = _state_path()
+    if not path.exists():
+        return
+    data = json.loads(path.read_text(encoding="utf-8"))
+    FORUM_CHANNELS.update(hikari.Snowflake(cid) for cid in data.get("forum_channels", []))
+    logger.info("Loaded %s opted-in forum channels from %s", len(FORUM_CHANNELS), path)
+
+
+def _save_state() -> None:
+    path = _state_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = json.dumps({"forum_channels": sorted(int(c) for c in FORUM_CHANNELS)}, indent=2)
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=".state-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(payload + "\n")
+        os.replace(tmp_name, path)
+    except BaseException:
+        pathlib.Path(tmp_name).unlink(missing_ok=True)
+        raise
+
+
+def _normalize_words(text: str) -> list[str]:
+    cleaned = re.sub(r"\(tm\)|™", "", text, flags=re.IGNORECASE)
+    return re.findall(r"[a-z0-9]+", unidecode.unidecode(cleaned).lower())
+
+
+def _is_discipline_master(card_data: krcg.Card) -> bool:
+    return isinstance(card_data, krcg.LibraryCard) and card_data.text.lower().startswith(
+        ("discipline.", "master: discipline.")
+    )
+
+
+def _build_card_index() -> None:
+    global _MAX_NAME_WORDS, _FUZZY_KEYS
+    _CARD_INDEX.clear()
+    by_key: dict[tuple[str, ...], dict[int, krcg.Card]] = {}
+
+    def register(key: tuple[str, ...], card_data: krcg.Card) -> None:
+        if not key:
+            return
+        if len(key) == 1 and _is_discipline_master(card_data):
+            return
+        by_key.setdefault(key, {})[card_data.id] = card_data
+
+    for card_data in sorted(CARDS.cards(), key=lambda c: c.id):
+        register(tuple(_normalize_words(card_data.unique_name)), card_data)
+        printed = tuple(_normalize_words(card_data.printed_name))
+        register(printed, card_data)
+        if len(printed) >= 2 and printed[0] == "the":
+            rest = printed[1:]
+            if len(rest) >= 2 or len(rest[0]) >= 6:
+                register(rest, card_data)
+        if "," in card_data.printed_name:
+            prefix = tuple(_normalize_words(card_data.printed_name.split(",", 1)[0]))
+            if len(prefix) >= 2 and prefix[0] != "the":
+                register(prefix, card_data)
+
+    for key, card_map in by_key.items():
+        _CARD_INDEX[key] = list(card_map.values())
+    _MAX_NAME_WORDS = max((len(k) for k in _CARD_INDEX), default=0)
+    _FUZZY_KEYS = [
+        " ".join(k)
+        for k in _CARD_INDEX
+        if len(k) >= 2 or (len(k[0]) >= 6 and k[0] not in _COMMON_SINGLE_WORDS)
+    ]
+
+
+def _scan_exact(text: str, *, is_title: bool) -> tuple[list[krcg.Card], set[int]]:
+    """Longest-match exact scan; returns matched cards and consumed token indices."""
+    raw_tokens = list(re.finditer(r"[A-Za-z0-9\u00C0-\u024F]+", text))
+    words: list[str] = []
+    spans: list[tuple[int, int, str]] = []
+    for match in raw_tokens:
+        raw = match.group(0)
+        norm = _normalize_words(raw)
+        if len(norm) == 1:
+            words.append(norm[0])
+            spans.append((match.start(), match.end(), raw))
+        else:
+            for part in norm:
+                words.append(part)
+                spans.append((match.start(), match.end(), raw))
+
+    found: list[krcg.Card] = []
+    consumed: set[int] = set()
+    i = 0
+    n = len(words)
+    while i < n:
+        matched_len = 0
+        for length in range(min(_MAX_NAME_WORDS, n - i), 0, -1):
+            key = tuple(words[i : i + length])
+            candidates = _CARD_INDEX.get(key)
+            if not candidates:
+                continue
+            if length == 1:
+                word = key[0]
+                if len(word) <= 4 or word in _COMMON_SINGLE_WORDS:
+                    start, _, raw = spans[i]
+                    if not raw[0].isupper():
+                        continue
+                    # In body text, require mid-sentence capitalization to avoid sentence-start words.
+                    if not is_title:
+                        before = text[:start].rstrip()
+                        if not before or before[-1] in ".!?\n":
+                            continue
+            found.extend(candidates)
+            consumed.update(range(i, i + length))
+            matched_len = length
+            break
+        i += matched_len or 1
+    return found, consumed
+
+
+def _fuzzy_candidates(phrase: str, *, allow_prefix: bool) -> list[krcg.Card]:
+    words = _normalize_words(phrase)
+    if not words:
+        return []
+    joined = " ".join(words)
+    if len(joined) < 5 or (len(words) == 1 and words[0] in _COMMON_SINGLE_WORDS):
+        return []
+    if tuple(words) in _CARD_INDEX:
+        return _CARD_INDEX[tuple(words)]
+    if allow_prefix and len(joined) >= 5:
+        prefix = joined + " "
+        prefixed = [k for k in _FUZZY_KEYS if k.startswith(prefix)]
+        if 1 <= len(prefixed) <= 2:
+            out: list[krcg.Card] = []
+            for k in prefixed:
+                out.extend(_CARD_INDEX[tuple(k.split())])
+            return out
+    close = difflib.get_close_matches(joined, _FUZZY_KEYS, n=2, cutoff=0.85)
+    out = []
+    for k in close:
+        out.extend(_CARD_INDEX[tuple(k.split())])
+    return out
+
+
+def _extract_cards(title: str, body: str = "", *, limit: int = MAX_FORUM_CARDS) -> list[krcg.Card]:
+    """Extract mentioned cards from a forum thread title and opening post."""
+    if not _CARD_INDEX:
+        return []
+    ordered: list[krcg.Card] = []
+    seen: set[int] = set()
+
+    def add_all(items: list[krcg.Card]) -> None:
+        for item in items:
+            if item.id not in seen:
+                seen.add(item.id)
+                ordered.append(item)
+
+    title_exact, _ = _scan_exact(title, is_title=True)
+    add_all(title_exact)
+    body_exact, _ = _scan_exact(body, is_title=False)
+    add_all(body_exact)
+
+    # Check title segments for close typos or unambiguous prefixes (e.g. "Govern + Conditioning").
+    if len(ordered) < limit and title:
+        segments = re.split(r"[+/&,|?\-]|\b(?:vs\.?|and|with)\b", title, flags=re.IGNORECASE)
+        for segment in segments:
+            if len(ordered) >= limit:
+                break
+            seg_exact, _ = _scan_exact(segment, is_title=True)
+            if not seg_exact:
+                add_all(_fuzzy_candidates(segment, allow_prefix=True))
+
+    # Check capitalized multi-word phrases in body for close typos.
+    if len(ordered) < limit and body:
+        for match in re.finditer(r"\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+)+\b", body):
+            if len(ordered) >= limit:
+                break
+            phrase = match.group(0)
+            phrase_exact, _ = _scan_exact(phrase, is_title=False)
+            if not phrase_exact:
+                add_all(_fuzzy_candidates(phrase, allow_prefix=False))
+
+    return ordered[:limit]
+
+
+def _embed_length(embeds: list[hikari.Embed]) -> int:
+    return sum(
+        len(e.title or "")
+        + len(e.description or "")
+        + len(e.footer.text if e.footer and e.footer.text else "")
+        + sum(len(f.name) + len(f.value) for f in e.fields)
+        for e in embeds
+    )
+
+
+def _batch_embeds(
+    guild_id: hikari.Snowflake | None, cards: list[krcg.Card]
+) -> list[list[hikari.Embed]]:
+    """Group card embeds into messages respecting Discord's 10-embed and 6000-char limits."""
+    batches: list[list[hikari.Embed]] = []
+    current: list[hikari.Embed] = []
+    current_chars = 0
+    for card_data in cards:
+        card_embeds = _build_embeds(guild_id, card_data)
+        card_chars = _embed_length(card_embeds)
+        if current and (
+            len(current) + len(card_embeds) > MAX_EMBEDS
+            or current_chars + card_chars > MAX_EMBED_CHARS
+        ):
+            batches.append(current)
+            current = []
+            current_chars = 0
+        current.extend(card_embeds)
+        current_chars += card_chars
+    if current:
+        batches.append(current)
+    return batches
+
+
+async def forum(
+    interaction: hikari.CommandInteraction,
+    action: str,
+    channel: hikari.Snowflake | str | int,
+) -> None:
+    if not interaction.guild_id:
+        raise CommandFailed("This command can only be used in a server.")
+    channel_id = hikari.Snowflake(channel)
+    if action == "enable":
+        FORUM_CHANNELS.add(channel_id)
+        _save_state()
+        msg = f"Auto-posting enabled for <#{channel_id}>."
+    elif action == "disable":
+        FORUM_CHANNELS.discard(channel_id)
+        _save_state()
+        msg = f"Auto-posting disabled for <#{channel_id}>."
+    else:
+        raise CommandFailed(f"Unknown action: {action}")
+    await interaction.create_initial_response(
+        hikari.ResponseType.MESSAGE_CREATE,
+        msg,
+        flags=hikari.MessageFlag.EPHEMERAL,
+    )
+
+
+@bot.listen()
+async def on_message(event: hikari.GuildMessageCreateEvent) -> None:
+    # Opening post of a forum thread shares its ID with the thread; replies do not.
+    if (
+        not FORUM_CHANNELS
+        or not CARDS
+        or not event.is_human
+        or event.message_id != event.channel_id
+    ):
+        return
+    try:
+        channel = await bot.rest.fetch_channel(event.channel_id)
+    except hikari.ClientHTTPResponseError:
+        logger.warning("Failed to fetch thread %s", event.channel_id)
+        return
+    if (
+        not isinstance(channel, hikari.GuildThreadChannel)
+        or channel.parent_id not in FORUM_CHANNELS
+    ):
+        return
+    matched = _extract_cards(channel.name or "", event.content or "")
+    if not matched:
+        return
+    for batch in _batch_embeds(event.guild_id, matched):
+        try:
+            await bot.rest.create_message(event.channel_id, embeds=batch)
+        except hikari.ClientHTTPResponseError:
+            logger.warning("Failed to post forum embeds in thread %s", event.channel_id)
+            return
+
+
 COMMANDS_TO_REGISTER = {
     "card": card,
+    "forum": forum,
 }
 COMMANDS: dict[hikari.Snowflake, typing.Callable] = {}
 COMPONENTS = {
