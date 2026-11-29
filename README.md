@@ -25,8 +25,12 @@ By default, the bot answers to you with a private message other members do not s
 You can use the optional `public` parameter to your slash command to make the message
 visible for everyone in the channel.
 
+Server admins (`MANAGE_CHANNELS`) can also opt a forum channel in with `/forum enable <channel>`
+so new forum threads automatically get embeds for mentioned cards and a short grounded rulings
+answer (grounded in [Primogen](https://mcp.krcg.org/mcp)).
+
 It is online and free to use,
-[install it on your Discord server](https://discord.com/oauth2/authorize?client_id=703921850270613505&scope=bot%20applications.commands).
+[install it on your Discord server](https://discord.com/oauth2/authorize?client_id=703921850270613505&permissions=274877924352&scope=bot%20applications.commands).
 
 ## Contribute
 
