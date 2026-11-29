@@ -64,8 +64,6 @@ Applies to `_switch_id`, `_parse_stack`, `_build_components`, `_expire_component
 - **Card embeds post first; LLM/MCP failures never block them:** `on_message` posts matched card embeds before calling
   Primogen MCP and `/chat/completions`. Unset `LLM_API_KEY` short-circuits before MCP; `429`/`503`, timeouts, malformed
   payloads, and `NO_RULES_QUESTION` all return `None` without raising.
-- **Embed description ceiling:** an LLM response can exceed Discord's 4096-character embed description limit;
-  `_build_answer_embed` truncates at `MAX_EMBED_DESCRIPTION` so Discord never 400s.
 
 ## Build, release & deploy
 

@@ -747,3 +747,37 @@ def test_forum_rules_answer_degrades_on_timeout(monkeypatch):
             assert await krcg_bot._answer_rules_question("Q", "Body", []) is None
 
     asyncio.run(run())
+
+
+def test_forum_rules_answer_handles_sse_and_malformed_payloads(monkeypatch):
+    """MCP SSE streams skip priming/notification events; malformed payloads degrade to None."""
+    sse_body = (
+        "event: message\n"
+        "data:\n\n"
+        "event: message\n"
+        'data: {"jsonrpc":"2.0","method":"notifications/progress","params":{}}\n\n'
+        "event: message\n"
+        'data: {"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"evidence"}]}}\n\n'
+    )
+    mcp_payload: tuple[str, str] = ("TEXT/EVENT-STREAM; charset=utf-8", sse_body)
+
+    async def mcp_handler(request: aiohttp.web.Request) -> aiohttp.web.Response:
+        ct, body = mcp_payload
+        return aiohttp.web.Response(text=body, headers={"Content-Type": ct})
+
+    async def llm_handler(request: aiohttp.web.Request) -> aiohttp.web.Response:
+        return aiohttp.web.json_response({"choices": [{"message": {"content": "Grounded."}}]})
+
+    async def run() -> None:
+        nonlocal mcp_payload
+        async with _local_http({"/mcp": mcp_handler, "/chat/completions": llm_handler}) as base:
+            monkeypatch.setattr(krcg_bot, "PRIMOGEN_MCP_URL", f"{base}/mcp")
+            monkeypatch.setenv("LLM_BASE_URL", base)
+            monkeypatch.setenv("LLM_API_KEY", "test-key")
+            assert await krcg_bot._answer_rules_question("Q", "Body", []) == "Grounded."
+
+            for bad in ("null", "[]", '{"result": "oops"}'):
+                mcp_payload = ("application/json", bad)
+                assert await krcg_bot._answer_rules_question("Q", "Body", []) is None
+
+    asyncio.run(run())

@@ -56,9 +56,10 @@ never internals that calcify implementation.
 - **Tests run against the live corpus, always** (2026-07-26): no committed card fixture and no synthetic card built to
   reach an impossible branch, so tests catch real upstream corpus changes. Pick cards by shape (`find()`), never by
   name, and assert shape/limits rather than card text.
-- **Mocks of our own code are banned.** Only two third-party stand-ins exist: `tests/conftest.py` fails loud on `krcg`
-  local loaders ([hazards.md](hazards.md#krcg-corpus-loading--couplings)), and `FakeInteraction` stands in for
-  `AutocompleteInteraction` (signature pinned by a test). The suite never reaches Discord.
+- **Mocks of our own code are banned.** Only three third-party stand-ins exist: `tests/conftest.py` fails loud on `krcg`
+  local loaders ([hazards.md](hazards.md#krcg-corpus-loading--couplings)), `FakeInteraction` stands in for
+  `AutocompleteInteraction` (signature pinned by a test), and `_local_http` serves local HTTP stand-ins for the Primogen
+  MCP and OpenAI-compatible `/chat/completions` endpoints. The suite never reaches Discord.
 - **What the suite does not cover** is verified another way or noted as unverified: expiry-watcher timing races are
   driven under a virtual clock outside the suite; `card`, `forum`, `on_message`, `switch_card`, and `make_public`
   handlers are verified via `mise run serve` against a test guild; `load_cards()`'s id-width guard ships untested

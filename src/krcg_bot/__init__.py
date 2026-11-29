@@ -970,12 +970,24 @@ async def forum(
 
 
 def _parse_mcp_payload(content_type: str, body: str) -> dict[str, typing.Any]:
-    if "text/event-stream" in content_type:
-        for line in body.splitlines():
+    if "text/event-stream" in content_type.lower():
+        data_lines: list[str] = []
+        for line in [*body.splitlines(), ""]:
             if line.startswith("data:"):
-                return json.loads(line[5:].strip())
-        raise ValueError("Empty SSE response from MCP")
-    return json.loads(body)
+                data_lines.append(line[5:].lstrip())
+            elif not line.strip() and data_lines:
+                raw = "\n".join(data_lines).strip()
+                data_lines.clear()
+                if not raw:
+                    continue
+                event = json.loads(raw)
+                if isinstance(event, dict) and ("result" in event or "error" in event):
+                    return event
+        raise ValueError("No JSON-RPC response in SSE stream from MCP")
+    data = json.loads(body)
+    if not isinstance(data, dict):
+        raise TypeError("Non-object JSON payload from MCP")
+    return data
 
 
 async def _fetch_rules_case(
@@ -1007,9 +1019,9 @@ async def _fetch_rules_case(
     if data.get("error"):
         logger.warning("Primogen MCP error: %s", data["error"])
         return None
-    result = data.get("result") or {}
-    if result.get("isError"):
-        logger.warning("Primogen vtes_rules_case returned tool error")
+    result = data.get("result")
+    if not isinstance(result, dict) or result.get("isError"):
+        logger.warning("Primogen vtes_rules_case returned invalid or error result")
         return None
     parts = [
         part["text"]
@@ -1077,7 +1089,15 @@ async def _answer_rules_question(title: str, body: str, cards: list[krcg.Card]) 
             if not rules_case:
                 return None
             return await _ask_llm(session, question, rules_case)
-    except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, IndexError, TypeError):
+    except (
+        aiohttp.ClientError,
+        TimeoutError,
+        AttributeError,
+        ValueError,
+        KeyError,
+        IndexError,
+        TypeError,
+    ):
         logger.warning("Grounded rulings answer failed; degrading to card embeds", exc_info=True)
         return None
 
