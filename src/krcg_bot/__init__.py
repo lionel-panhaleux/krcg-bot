@@ -63,6 +63,7 @@ _COMMON_SINGLE_WORDS = frozenset(
 
 FORUM_CHANNELS: set[hikari.Snowflake] = set()
 _CARD_INDEX: dict[tuple[str, ...], list[krcg.Card]] = {}
+_DISCIPLINE_WORDS: set[str] = set()
 _MAX_NAME_WORDS: int = 0
 _FUZZY_KEYS: list[str] = []
 
@@ -737,12 +738,14 @@ def _is_discipline_master(card_data: krcg.Card) -> bool:
 def _build_card_index() -> None:
     global _MAX_NAME_WORDS, _FUZZY_KEYS
     _CARD_INDEX.clear()
+    _DISCIPLINE_WORDS.clear()
     by_key: dict[tuple[str, ...], dict[int, krcg.Card]] = {}
 
     def register(key: tuple[str, ...], card_data: krcg.Card) -> None:
         if not key:
             return
         if len(key) == 1 and _is_discipline_master(card_data):
+            _DISCIPLINE_WORDS.add(key[0])
             return
         by_key.setdefault(key, {})[card_data.id] = card_data
 
@@ -806,7 +809,8 @@ def _scan_exact(text: str, *, is_title: bool) -> tuple[list[krcg.Card], str]:
             found.extend(candidates)
             span_start = spans[i][0]
             span_end = spans[i + length - 1][1]
-            chars[span_start:span_end] = [" "] * (span_end - span_start)
+            # Blank with a separator so fuzzy passes never bridge tokens across a matched card.
+            chars[span_start:span_end] = ["|"] * (span_end - span_start)
             matched_len = length
             break
         i += matched_len or 1
@@ -818,7 +822,9 @@ def _fuzzy_candidates(phrase: str, *, allow_prefix: bool) -> list[krcg.Card]:
     if not words:
         return []
     joined = " ".join(words)
-    if len(joined) < 5 or (len(words) == 1 and words[0] in _COMMON_SINGLE_WORDS):
+    if len(joined) < 5 or (
+        len(words) == 1 and (words[0] in _COMMON_SINGLE_WORDS or words[0] in _DISCIPLINE_WORDS)
+    ):
         return []
     if tuple(words) in _CARD_INDEX:
         return _CARD_INDEX[tuple(words)]

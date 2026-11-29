@@ -495,10 +495,42 @@ def test_forum_extract_matches_names_and_variants(cards):
             c.id for c in krcg_bot._extract_cards("", f"Question about {sep_card.printed_name} now")
         ] == [sep_card.id]
 
+    # Tokens on opposite sides of an exact-matched card must not bridge into another card.
+    two_word = find(
+        cards,
+        lambda c: (
+            len(c.printed_name.split()) == 2
+            and c.printed_name.isascii()
+            and not c.variants
+            and all(w.isalpha() and len(w) <= 4 for w in c.printed_name.split())
+        ),
+    )
+    mid_card = find(
+        cards,
+        lambda c: (
+            " " not in c.printed_name
+            and len(c.printed_name) >= 6
+            and c.printed_name.isascii()
+            and c.printed_name.isalpha()
+            and not c.variants
+            and not krcg_bot._is_discipline_master(c)
+            and c.printed_name.lower() not in krcg_bot._COMMON_SINGLE_WORDS
+        ),
+    )
+    w1, w2 = two_word.printed_name.split()
+    bridged = f"{w1} {mid_card.printed_name} {w2}"
+    assert [c.id for c in krcg_bot._extract_cards(bridged)] == [mid_card.id]
+    assert [c.id for c in krcg_bot._extract_cards("", f"I saw {bridged} today")] == [mid_card.id]
+
 
 def test_forum_extract_skips_disciplines_and_lowercase_short_words(cards):
     """Discipline masters never match bare; short single-word cards require capitalization."""
-    disc = find(cards, lambda c: krcg_bot._is_discipline_master(c) and " " not in c.printed_name)
+    discs = [
+        c for c in cards.cards() if krcg_bot._is_discipline_master(c) and " " not in c.printed_name
+    ]
+    assert discs
+    for disc in discs:
+        assert krcg_bot._extract_cards(disc.printed_name, disc.printed_name) == []
     short = find(
         cards,
         lambda c: (
@@ -508,9 +540,6 @@ def test_forum_extract_skips_disciplines_and_lowercase_short_words(cards):
             and len(c.printed_name) <= 4
         ),
     )
-    assert disc.id not in {
-        c.id for c in krcg_bot._extract_cards(disc.printed_name, disc.printed_name)
-    }
     assert short.id not in {
         c.id
         for c in krcg_bot._extract_cards(
