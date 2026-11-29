@@ -1,0 +1,127 @@
+[tools]
+python = "3.13"
+uv = "0.13"
+
+[tasks.update]
+description = "Install / refresh dev dependencies"
+run = "uv sync --upgrade --group dev"
+
+[tasks.lint]
+description = "Lint"
+run = [
+    "uv run ruff check",
+    "uv run ruff format --check",
+    "uv run python .claude/hooks/edit-guard.py --check",
+]
+
+[tasks.fmt]
+description = "Format"
+run = [
+    "uv run ruff check --fix",
+    "uv run ruff format",
+]
+
+[tasks.typecheck]
+description = "Type check"
+run = "uv run ty check --error-on-warning"
+
+[tasks.test]
+description = "Run tests (needs the network: they run against the live KRCG corpus)"
+run = "uv run pytest -vvs"
+
+[tasks.serve]
+description = "Serve the bot locally against your test guild (needs .env)"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ ! -f .env ]]; then
+    echo "no .env — decrypt the shared dev token:"
+    echo "  age -d -i ~/.ssh/<your-key> -o .env ansible/secrets/dev-env.age"
+    exit 1
+fi
+set -a && source .env && set +a && uv run krcg-bot
+'''
+
+[tasks.deploy]
+description = "Deploy a released wheel to the bot host (tag defaults to the latest release)"
+depends = ["clean-build"]
+usage = 'arg "[tag]" help="Release tag to deploy (defaults to latest)"'
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+: "${DEPLOY_HOST:?set DEPLOY_HOST to the bot host address}"
+if [[ -n "${usage_tag:-}" ]]; then
+    gh release download "${usage_tag}" --pattern '*.whl' --dir dist
+else
+    gh release download --pattern '*.whl' --dir dist
+fi
+count="$(ls dist/*.whl | wc -l)"
+[[ "${count}" -eq 1 ]] || { echo "expected one wheel on the release, got ${count}"; exit 1; }
+if [[ ! -f ansible/.vault_pass ]]; then
+    echo "no ansible/.vault_pass — decrypt it first:"
+    echo "  age -d -i ~/.ssh/<your-key> -o ansible/.vault_pass ansible/secrets/vault-pass.age"
+    exit 1
+fi
+cd ansible
+uv run --group deploy ansible-playbook deploy.yml -e wheel="$(ls ../dist/*.whl)"
+'''
+
+[tasks.clean-build]
+description = "Clean build artifacts"
+run = "rm -rf build dist"
+
+[tasks.clean]
+description = "Clean build and cache artifacts"
+depends = ["clean-build"]
+run = "rm -rf .pytest_cache .ruff_cache"
+
+[tasks.check]
+description = "Ensure we're on main and the working tree is clean"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$(git branch --show-current)" != "main" ]]; then echo "❌ Not on main"; exit 1; fi
+if [[ -n "$(git status --porcelain)" ]]; then echo "❌ Working directory is dirty"; exit 1; fi
+'''
+
+[tasks.build]
+description = "Build the package"
+run = "uv build"
+
+[tasks.bump]
+description = "Bump the version (level: minor | major)"
+depends = ["check"]
+usage = '''
+arg "[level]" default="minor" help="Version bump level" {
+    choices "minor" "major"
+}
+'''
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+uv version --bump "${usage_level?}"
+# uncoloured: a FORCE_COLOR environment otherwise puts ANSI codes in the tag
+VERSION="$(uv version --short --color never)"
+git add pyproject.toml uv.lock
+git commit -m "Release ${VERSION}" && git tag "v${VERSION}"
+git push origin main --tags
+'''
+
+[tasks.github-release]
+description = "Publish the GitHub release for the current version, carrying the wheel it deploys"
+depends = ["build"]
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+VERSION="$(uv version --short --color never)"
+WHEEL="$(ls dist/krcg_bot-"${VERSION}"-*.whl)"
+gh release create "v${VERSION}" --generate-notes "${WHEEL}"
+'''
+
+[tasks.release]
+description = "Lint, typecheck, test, bump minor, tag, push, and publish GitHub release"
+depends = ["clean-build", "check", "lint", "typecheck", "test"]
+run = [
+    { task = "bump", args = ["minor"] },
+    { task = "github-release" },
+]

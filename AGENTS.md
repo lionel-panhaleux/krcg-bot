@@ -44,7 +44,7 @@ mechanical edits and read-only sweeps.
 
 ## Commands
 
-`just` lists recipes: `just lint`, `just typecheck`, `just test`, `just serve`, `just release`. Dev token, CI, release,
+`mise tasks` lists tasks: `mise run lint`, `mise run typecheck`, `mise run test`, `mise run serve`, `mise run release`. Dev token, CI, release,
 and deploy procedures live in [`docs/operations.md`](docs/operations.md).
 
 ## Right now

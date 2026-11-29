@@ -61,15 +61,15 @@ never internals that calcify implementation.
   `AutocompleteInteraction` (signature pinned by a test). The suite never reaches Discord.
 - **What the suite does not cover** is verified another way or noted as unverified: expiry-watcher timing races are
   driven under a virtual clock outside the suite; `card`, `switch_card`, and `make_public` handlers are verified via
-  `just serve` against a test guild; `load_cards()`'s id-width guard ships untested because only a synthetic card hits it.
+  `mise run serve` against a test guild; `load_cards()`'s id-width guard ships untested because only a synthetic card hits it.
 - **Weakening or deleting a test is an egress rejection** unless the `docs/`-declared behaviour changed (or `/upkeep`
   curates a redundant test).
 
-`just lint`, `just typecheck`, and `just test` pass on every landing.
+`mise run lint`, `mise run typecheck`, and `mise run test` pass on every landing.
 
 ## Dependencies
 
-Prefer what is already here, then a few lines, then a dependency; `uv.lock` moves only via `just update`. The
+Prefer what is already here, then a few lines, then a dependency; `uv.lock` moves only via `mise run update`. The
 `hikari<3` and `krcg<6` ceilings are deliberate because bumping either past a minor is a code change
 ([hazards.md](hazards.md#hikari--discord-interactions), [hazards.md](hazards.md#krcg-corpus-loading--couplings)).
 
@@ -106,10 +106,10 @@ an owner correction or pivot, a surprise, or an unexpected check failure, so `/u
 
 ## Releases and deploys
 
-**`just release` is the only way a version moves** (`major.minor`, default minor bump). **No release until CI is green
+**`mise run release` is the only way a version moves** (`major.minor`, default minor bump). **No release until CI is green
 on the remote** (2026-07-26).
 
-**One artifact per release, and nothing else is deployable** (2026-07-26). Both CI and `just deploy` converge the wheel
+**One artifact per release, and nothing else is deployable** (2026-07-26). Both CI and `mise run deploy` converge the wheel
 from the GitHub release so production always maps 1:1 to a tag and rollback is redeploying an older tag.
 
 **Deploys live in this repo**, `ansible/`, never in a shared deploy repo (2026-07-26): the bot has no listener and no

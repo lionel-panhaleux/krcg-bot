@@ -21,7 +21,7 @@ jobs:
       - name: Install dependencies
         run: uv sync --group dev
 
-      # the tools directly, not `just`: it is neither a declared dependency nor
+      # the tools directly, not `mise`: it is neither a declared dependency nor
       # on the runner, and adding one to fix a workflow is the wrong trade
       - name: Lint
         run: |

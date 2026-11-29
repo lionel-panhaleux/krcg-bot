@@ -29,14 +29,14 @@ task. Only genuinely separable discoveries go back through `/intake`. Never leav
 minus the line you completed.
 
 Hold to `docs/principles.md` throughout (code, errors, testing budget & live-corpus rules, parallel-agent hygiene).
-Pushing, `just release`, and any deploy are outward-facing: stop and ask the owner before each. Any post-deploy check
+Pushing, `mise run release`, and any deploy are outward-facing: stop and ask the owner before each. Any post-deploy check
 goes to `WATCH.md` rather than holding a `BOARD.md` line open.
 
 ## 3. Land the trinity
 
 One unit of work is **one landing**, all three parts together:
 
-1. **Code** changed and green — `just lint`, `just typecheck`, and `just test`. Every test added or modified traces to a
+1. **Code** changed and green — `mise run lint`, `mise run typecheck`, and `mise run test`. Every test added or modified traces to a
    `docs/` claim (curating redundant tests on a budget); unreached paths (`docs/principles.md#testing`) are verified the
    way that section says and noted in the report.
 2. **`docs/`** — every page named in the line's doc-impact updated, or the absence justified in a sentence. Never keep a

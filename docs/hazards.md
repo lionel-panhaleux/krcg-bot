@@ -56,9 +56,9 @@ Applies to `_switch_id`, `_parse_stack`, `_build_components`, `_expire_component
 
 - **`uv pip install --reinstall` in `ansible/deploy.yml`:** `uv` skips a same-version wheel and still exits 0, which
   would report success without deploying the wheel.
-- **`uv version --short --color never` in `justfile`:** prevents `FORCE_COLOR` from injecting ANSI codes into git tags.
+- **`uv version --short --color never` in `mise.toml`:** prevents `FORCE_COLOR` from injecting ANSI codes into git tags.
 - **Non-blocking stdio in Ansible:** Ansible refuses non-blocking stdio (such as an agent shell or `!` in Claude Code);
-  run laptop deploys via `script -q /dev/null just deploy`.
+  run laptop deploys via `script -q /dev/null mise run deploy`.
 - **`ansible.cfg` requires `ansible/.vault_pass` on disk** before even `--syntax-check`.
 - **GitHub Actions `production` environment buckets:** mixing up secrets (`DEPLOY_SSH_KEY`, `ANSIBLE_VAULT_PASSWORD`)
   and variables (`DEPLOY_HOST`, `DEPLOY_HOST_KEY`) fails silently.

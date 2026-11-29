@@ -15,7 +15,7 @@ Fan out cheap read-only readers over `docs/` (one page each plus the code it des
 
 - **Contradictions** between pages or between `docs/` and harness files.
 - **Stale claims** — named functions, constants (`COMPONENTS_TIMEOUT`, `TOKEN_LIFETIME`, `TOKEN_MARGIN`, `MAX_FRAMES`,
-  `ID_WIDTH`, `SWITCH_PREFIX`), dispatch tables, answer fields/messages, env vars, `just` recipes, workflow triggers,
+  `ID_WIDTH`, `SWITCH_PREFIX`), dispatch tables, answer fields/messages, env vars, `mise.toml` tasks, workflow triggers,
   deploy paths, systemd unit settings, and back-pointers from code/config to `docs/`.
 - **Domain claims vs external sources** — re-fetch the Discord references cited on `docs/discord.md` (raw `.mdx`, whole),
   verify the locked `hikari` and `krcg` versions still match `docs/discord.md`, `docs/corpus.md`, and `docs/hazards.md`,

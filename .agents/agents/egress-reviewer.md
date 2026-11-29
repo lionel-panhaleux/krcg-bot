@@ -14,7 +14,7 @@ Read `docs/principles.md`, `docs/hazards.md`, every touched `docs/*.md` page, an
 
 ## Charter
 
-1. **Done-condition holds.** Verify the board line's done-condition — run `just lint`, `just typecheck`, and `just test`
+1. **Done-condition holds.** Verify the board line's done-condition — run `mise run lint`, `mise run typecheck`, and `mise run test`
    if runnable.
 2. **Principles & testing budget.** Enforce `docs/principles.md` (no new non-local hazard, earned interface depth,
    live-corpus & no-own-mock testing rules, no weakened/deleted assertions without a `docs/` behavior change, no

@@ -23,7 +23,7 @@ already on `BOARD.md` or `WATCH.md`?
 
 ## 2. Completability
 
-Can you state a done-condition, machine-verifiable where possible ("`just test` green with a test over every card that …",
+Can you state a done-condition, machine-verifiable where possible ("`mise run test` green with a test over every card that …",
 "`systemctl is-active krcg-bot`")?
 
 - No done-condition → **it is not a line, it is documentation.** Put it on the right `docs/` page and say which. "Keep

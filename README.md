@@ -38,7 +38,7 @@ and contributions guidelines.
 
 ## Development
 
-`just serve` runs the bot against a test guild, reading a `DISCORD_TOKEN` from a
+`mise run serve` runs the bot against a test guild, reading a `DISCORD_TOKEN` from a
 `.env` file at the root of the repository (ignored by git). The development
 token is shared through the repo, age-encrypted to the keys in
 `ansible/secrets/age-recipients.txt` — decrypt it into place:
@@ -54,6 +54,6 @@ Or use your own bot's token from the
 export DISCORD_TOKEN="discord_token_of_your_bot"
 ```
 
-`just test` runs the suite, which needs the network — it asserts against the
+`mise run test` runs the suite, which needs the network — it asserts against the
 live card corpus. The release and the deploy of the hosted instance are in
 [`docs/operations.md`](docs/operations.md).
