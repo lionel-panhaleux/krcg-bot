@@ -6,12 +6,8 @@ import unittest.mock
 
 import pytest
 
-# hikari parses the token in GatewayBot.__init__, which runs at import: krcg_bot
-# cannot be imported without one. Nothing here ever connects to Discord.
-#
-# Assembled rather than written out on purpose: a literal of this shape is what
-# a secret scanner is built to catch, and it is right to catch it — a fake one
-# in a public repo costs a blocked push and a false alarm every time.
+# GatewayBot.__init__ parses DISCORD_TOKEN at import; assemble synthetically
+# with join so secret scanners never flag a token-shaped literal.
 os.environ["DISCORD_TOKEN"] = ".".join(
     (
         base64.b64encode(b"123456789012345678").decode(),
@@ -33,7 +29,7 @@ def _no_fallback(*args, **kwargs):
     )
 
 
-#: every binding that yields local data — the /tmp pickle or the packaged CSVs
+# All local krcg loaders that load_online falls back to silently.
 LOCAL_LOADERS = [
     (krcg, "load"),
     (krcg, "load_local"),
@@ -44,14 +40,7 @@ LOCAL_LOADERS = [
 
 @pytest.fixture(scope="session")
 def cards() -> krcg.CardDict:
-    """The live corpus, loaded the way the bot loads it.
-
-    `load_online` swallows every failure and falls back to `load()` — a /tmp
-    pickle, then krcg's packaged data, which passes this whole suite and even
-    carries the same card count. Nothing observable on the result tells them
-    apart, so make every local path loud instead: on the live path none of them
-    is called.
-    """
+    """Live corpus via load_online, failing loud if any local fallback is called."""
     with contextlib.ExitStack() as stack:
         for target, name in LOCAL_LOADERS:
             stack.enter_context(unittest.mock.patch.object(target, name, _no_fallback))

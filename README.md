@@ -56,4 +56,4 @@ export DISCORD_TOKEN="discord_token_of_your_bot"
 
 `just test` runs the suite, which needs the network — it asserts against the
 live card corpus. The release and the deploy of the hosted instance are in
-[`wiki/operations.md`](wiki/operations.md).
+[`docs/operations.md`](docs/operations.md).

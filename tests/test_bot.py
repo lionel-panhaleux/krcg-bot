@@ -1,7 +1,4 @@
-"""The card answer, checked against Discord's limits and the corpus shape.
-
-Never against exact card text: the corpus is live, and upstream moves it.
-"""
+"""Card output checked against Discord limits and corpus shape (never card text)."""
 
 import asyncio
 import inspect
@@ -33,11 +30,7 @@ CHOICES = 25
 
 
 def find(cards, predicate):
-    """Lowest-id card matching predicate, so the pick is stable across runs.
-
-    Cards are picked by shape, never by name: upstream renames a card far more
-    often than it changes what a card *is*.
-    """
+    """Lowest-id card matching predicate (picked by shape, never by name)."""
     matches = sorted((c for c in cards.cards() if predicate(c)), key=lambda c: c.id)
     assert matches, "no card matches: the corpus shape changed, fix the test"
     return matches[0]
@@ -294,11 +287,7 @@ def test_components_trail_truncates_at_the_oldest_frame(cards):
 
 
 def test_components_ping_pong_trail_draws_no_duplicate(cards):
-    """A→B→A→B is real (58 mutually-citing pairs); a duplicate custom_id is a 400.
-
-    At the full ceiling < Back and a ruling link would spell the same trail, so
-    _build_components keeps the rendered stack one frame short.
-    """
+    """Ping-pong trail (A->B->A->B) must never emit duplicate custom_ids (400 at Discord)."""
     card = find(cards, lambda c: any(r.cards for r in c.rulings))
     other = next(link for r in card.rulings if r.cards for link in r.cards)
     for depth in range(krcg_bot.MAX_FRAMES + 3):
@@ -311,12 +300,7 @@ def test_components_ping_pong_trail_draws_no_duplicate(cards):
 
 
 def test_parse_stack_refuses_a_previous_release_button(cards):
-    """A deploy leaves old-format buttons live; they must not reach the funnel.
-
-    The unversioned trail, `switch-` then 6-digit ids, is the case width alone
-    cannot catch: it is digits in multiples of ID_WIDTH, exactly like the format
-    that replaced it.
-    """
+    """Old unversioned switch- buttons (even matching width/digits) must raise CommandFailed."""
     stale = ["switch-0-200123", "switch-100001-100002", "switch-", "switch-12345"]
     # the unversioned encoding at every depth it could have emitted, library and crypt
     for first in (100001, 200001):

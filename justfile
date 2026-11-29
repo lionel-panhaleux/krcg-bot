@@ -9,6 +9,7 @@ update:
 lint:
     uv run ruff check
     uv run ruff format --check
+    uv run python .claude/hooks/edit-guard.py --check
 
 # Format
 fmt:

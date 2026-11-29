@@ -1,5 +1,3 @@
-"""Discord Bot."""
-
 import asyncio
 import datetime
 import functools
@@ -21,34 +19,25 @@ logging.basicConfig(format="[%(levelname)7s] %(message)s")
 
 bot = hikari.GatewayBot(os.getenv("DISCORD_TOKEN") or "")
 
-#: The card corpus, loaded at startup by load_cards()
 CARDS: krcg.CardDict = krcg.CardDict()
 
-#: Remove buttons after that many seconds
 COMPONENTS_TIMEOUT = 300
 
-#: A watcher's interaction token dies TOKEN_LIFETIME after that watcher starts:
-#: it never waits past that, since its strip would fail.
+# Watcher interaction token expires TOKEN_LIFETIME after start; never wait past it.
 TOKEN_LIFETIME = 900
 TOKEN_MARGIN = 30
 
-#: Discord's component ceilings — exceeding any of them is a 400 on the interaction
+# Discord component ceilings (breaching any 400s the interaction).
 BUTTONS_PER_ROW = 5
 MAX_ACTION_ROWS = 5
 LABEL_MAX = 80
 CUSTOM_ID_MAX = 100
 
-#: A switch button carries its whole navigation stack as fixed-width card ids,
-#: the target last: every id in the corpus is exactly 6 digits, so no separator
-#: is needed and the depth the 100-char custom_id affords is a constant.
-#: The version char is what a later encoding change bumps: without it a new
-#: format that is also a multiple of ID_WIDTH digits parses as plausible ids
-#: and answers with the wrong cards.
+# Fixed-width 6-digit ids with no separator; bump version char on encoding change.
 ID_WIDTH = 6
 SWITCH_PREFIX = "switch-1"
 MAX_FRAMES = (CUSTOM_ID_MAX - len(SWITCH_PREFIX)) // ID_WIDTH
 
-#: Disciplines emojis in guilds
 EMOJIS: dict[hikari.Snowflake, dict[str, hikari.Snowflake]] = {}
 EMOJI_NAME_MAP: dict[str, str] = {
     "action": "ACTION",
@@ -64,20 +53,16 @@ EMOJI_NAME_MAP: dict[str, str] = {
     "conviction": "1 CONVICTION",
 }
 NAME_EMOJI_MAP = {v: k for k, v in EMOJI_NAME_MAP.items()}
-#: message id -> loop clock after which its buttons are stripped, pushed back by
-#: each navigation so the timeout measures idleness, not age. An entry exists if
-#: and only if a watcher is parked on that message: a click that finds none is
-#: on a message that outlived the process that answered it, and re-arms one.
+# message id -> idle deadline; entry exists iff a watcher is parked on it.
 EXPIRY: dict[hikari.Snowflake, float] = {}
 
 
 class CommandFailed(Exception):
-    """A "normal" failure: a message explains why the command was not performed"""
+    """User-actionable failure; message is sent ephemerally."""
 
 
 @bot.listen()
 async def on_ready(event: hikari.StartedEvent) -> None:
-    """Login success informative log."""
     me = bot.get_me()
     if me is not None:
         logger.info("Logged in as %s", me.username)
@@ -128,7 +113,6 @@ async def on_ready(event: hikari.StartedEvent) -> None:
 
 @bot.listen()
 async def on_connected(event: hikari.GuildAvailableEvent) -> None:
-    """Connected to a guild."""
     me = bot.get_me()
     if me is not None:
         logger.info("Logged in %s as %s", event.guild.name, me.username)
@@ -145,7 +129,6 @@ async def on_connected(event: hikari.GuildAvailableEvent) -> None:
 
 
 async def _interaction_response(interaction: hikari.PartialInteraction, content: str) -> None:
-    """Default response to interaction (in case of error)"""
     try:
         if isinstance(interaction, hikari.interactions.base_interactions.MessageResponseMixin):
             await interaction.create_initial_response(
@@ -156,17 +139,14 @@ async def _interaction_response(interaction: hikari.PartialInteraction, content:
                 components=[],
             )
         else:
-            # Fallback for interactions that don't support create_initial_response
             raise TypeError("Incompatible interaction")
-    # in case the interaction has been acknowledged already, or is incompatiable,
-    # try a follow-up message
+    # Acked or non-message interactions fall back to webhook.
     except (hikari.BadRequestError, TypeError):
         await bot.rest.execute_webhook(interaction.application_id, interaction.token, content)
 
 
 @bot.listen()
 async def on_interaction(event: hikari.InteractionCreateEvent) -> None:
-    """Handle interactions."""
     if not event.interaction:
         return
     logger.info(
@@ -220,12 +200,10 @@ async def on_interaction(event: hikari.InteractionCreateEvent) -> None:
 
 
 async def load_cards() -> None:
-    """Load the card corpus from the KRCG static server."""
     global CARDS
     async with aiohttp.ClientSession() as session:
         CARDS = await krcg.load_online(session)
-    # a wider id spells a wider frame and desyncs every trail parsed after it,
-    # silently: refuse to serve rather than answer with the wrong cards
+    # Ids outside 0..999999 silently desync fixed-width button trails.
     for card_data in CARDS.cards():
         if not 0 <= card_data.id < 10**ID_WIDTH:
             raise RuntimeError(
@@ -235,16 +213,13 @@ async def load_cards() -> None:
 
 
 def main() -> None:
-    """Entrypoint for the Discord Bot."""
     logger.setLevel(logging.DEBUG if __debug__ else logging.INFO)
-    # use latest card texts
     asyncio.run(load_cards())
     bot.run()
-    # reset log level so as to not mess up tests
+    # Reset log level so tests are not affected.
     logger.setLevel(logging.NOTSET)
 
 
-# ############################################################################# commands
 async def card(
     interaction: hikari.CommandInteraction,
     name: str,
@@ -270,7 +245,6 @@ def _now() -> float:
 
 
 def _idle_until() -> float:
-    """Loop clock at which an unused message loses its buttons."""
     return _now() + COMPONENTS_TIMEOUT
 
 
@@ -278,59 +252,35 @@ async def _expire_components(
     interaction: hikari.CommandInteraction | hikari.ComponentInteraction,
     message: hikari.Message | None = None,
 ) -> None:
-    """Strip the buttons once the message has gone COMPONENTS_TIMEOUT unused.
-
-    Returns only when the buttons are stripped or released, minutes later: a
-    handler awaits it last, since anything after it runs in a task a restart kills.
-
-    A caller that already holds the message passes it, so the claim lands before
-    this coroutine's first await. The caller that does not must learn the id
-    first, and a click arriving inside that round-trip re-arms a watcher of its
-    own — hence the claim is also a check: whoever gets there first owns the
-    message, the loser leaves without touching the winner's entry.
-    """
+    """Strip buttons after COMPONENTS_TIMEOUT idle; awaits until stripped or released."""
     if message is None:
         try:
             message = await interaction.fetch_initial_response()
-        # dismissed or expired before we ever learned the message id, so there is
-        # nothing to key a cleanup on. Bounded by the next restart
+        # Dismissed or expired before we learned message.id.
         except hikari.ClientHTTPResponseError:
             return
     if message.id in EXPIRY:
         return
-    # a watcher strips through the token it was handed, and every caller parks one
-    # straight after answering, so that token dies TOKEN_LIFETIME from here. Never
-    # sleep past it, however far navigation pushes the idle deadline. This clock,
-    # not the message's age: a watcher re-armed on an hours-old message holds a
-    # brand-new token, and anchoring on the message would strip it on the spot
+    # Anchor token_death to watcher start, not message age (re-arming mints a fresh token).
     token_death = _now() + TOKEN_LIFETIME - TOKEN_MARGIN
-    # claimed before the first sleep, not after the first navigation: the entry
-    # is what tells a later click a watcher is already parked here
+    # Claim before first sleep so concurrent clicks know a watcher is parked.
     EXPIRY[message.id] = _idle_until()
     try:
         while True:
             while (left := min(EXPIRY.get(message.id, 0), token_death) - _now()) > 0:
                 await asyncio.sleep(left)
-            # our token ran out before the reader did. Stripping here would take
-            # the buttons off a reader mid-argument, and they no longer need us:
-            # they carry their own trail, so they still answer, and the next
-            # click re-arms a watcher on a fresh token to strip once it is over
+            # Token expired before reader did; leave buttons so next click re-arms.
             if EXPIRY.get(message.id, 0) > token_death:
                 return
             honoured = EXPIRY.get(message.id, 0)
             await interaction.edit_initial_response(components=[])
-            # a navigation landed while that strip was in flight and re-rendered
-            # the buttons. Leaving now would drop the entry and the watcher both,
-            # on a message that has buttons again: honour the deadline it set
+            # Re-loop if a click pushed EXPIRY while edit_initial_response was in flight.
             if EXPIRY.get(message.id, 0) <= honoured:
                 break
-    # genuinely gone — dismissed, or make_public deleted it. No reader left to
-    # strand, so our state is just litter
+    # Dismissed or deleted by make_public.
     except hikari.NotFoundError:
         pass
-    # the token died while the message still answers clicks, each one minting a
-    # fresh token. This watcher can never strip it, so release the claim: the
-    # next click re-arms one on a token young enough to reach the message
+    # Catch superclass (expired-token status/code unverified); next click re-arms.
     except hikari.ClientHTTPResponseError:
         logger.warning("left components in place on interaction %s", interaction.id)
     finally:
@@ -339,7 +289,6 @@ async def _expire_components(
 
 @functools.lru_cache(4096)
 def _autocomplete_cache(name: str) -> list[str]:
-    """Cached call to try to speed things up."""
     # not CARDS.complete(): it caps at 10 candidates, discord takes 25
     cards = CARDS.search_index.name.search_flat(name, 25)
     candidates = [card.full_name for card in cards]
@@ -351,9 +300,7 @@ def _autocomplete_cache(name: str) -> list[str]:
 async def autocomplete_name(
     interaction: hikari.AutocompleteInteraction, name: str | None = None
 ) -> None:
-    """Autocomplete a card name"""
-    # an autocomplete interaction has no create_initial_response: the error funnel
-    # cannot answer it, so never let an unloaded corpus raise here
+    # AutocompleteInteraction cannot use the error funnel; never raise here.
     if not name or not CARDS:
         await interaction.create_response([])
         return
@@ -364,14 +311,12 @@ async def autocomplete_name(
 
 
 async def switch_card(interaction: hikari.ComponentInteraction) -> None:
-    """Switch card (for vampires with multiple versions)."""
     *stack, new_id = _parse_stack(interaction.custom_id)
     logger.debug("SWITCH to %s over %s", new_id, stack)
     card_data = _card(new_id)
     embeds = _build_embeds(interaction.guild_id, card_data)
     ephemeral = interaction.message.flags & hikari.MessageFlag.EPHEMERAL
-    # a public message is never navigated in place: it answers with a new ephemeral,
-    # which starts its own trail
+    # Public answers spawn a fresh ephemeral instead of editing in place.
     components = _build_components(card_data, False, stack if ephemeral else [])
     if ephemeral:
         await interaction.create_initial_response(
@@ -379,11 +324,9 @@ async def switch_card(interaction: hikari.ComponentInteraction) -> None:
         )
         if interaction.message.id in EXPIRY:
             EXPIRY[interaction.message.id] = _idle_until()
-        # no watcher: this message outlived the process that answered it. The
-        # button still worked — it carries its own stack — so re-arm the strip
+        # Message outlived its watcher; re-arm on this click's fresh token.
         else:
             await _expire_components(interaction, interaction.message)
-    # do not change the original message if it was public
     else:
         await interaction.create_initial_response(
             hikari.ResponseType.MESSAGE_CREATE,
@@ -395,19 +338,17 @@ async def switch_card(interaction: hikari.ComponentInteraction) -> None:
 
 
 async def make_public(interaction: hikari.ComponentInteraction) -> None:
-    """Repost the message publicly (from an ephemeral)."""
     card_data = _card(int(interaction.custom_id[7:]))
     embeds = _build_embeds(interaction.guild_id, card_data)
     components = _build_components(card_data, True) if interaction.guild_id else []
-    # work around to delete the original ephemeral
+    # Work around to delete the original ephemeral.
     await interaction.create_initial_response(
         hikari.ResponseType.MESSAGE_UPDATE,
         "...",
         embeds=[],
         components=[],
     )
-    # its watcher is left alone: popping here would strand a parked watcher with
-    # no entry, and its own 404 on the deleted message releases the claim anyway
+    # Leave EXPIRY alone so any parked watcher exits via NotFoundError.
     _, message = await asyncio.gather(
         interaction.delete_initial_response(),
         bot.rest.execute_webhook(
@@ -417,7 +358,6 @@ async def make_public(interaction: hikari.ComponentInteraction) -> None:
             components=components,
         ),
     )
-    # remove components after 5 minutes
     await asyncio.sleep(COMPONENTS_TIMEOUT)
     try:
         await bot.rest.edit_webhook_message(
@@ -428,7 +368,6 @@ async def make_public(interaction: hikari.ComponentInteraction) -> None:
 
 
 def _split_text(s: str, limit: int) -> tuple[str, str]:
-    """Utility function to split a text at a convenient spot."""
     if len(s) < limit:
         return s, ""
     index = s.rfind("\n", 0, limit)
@@ -443,13 +382,11 @@ def _split_text(s: str, limit: int) -> tuple[str, str]:
 
 
 def _emoji(guild_emojis: dict[str, hikari.Snowflake], name: str) -> str:
-    """Helper function to get a Discord emoji."""
     server_name = NAME_EMOJI_MAP.get(name, name)
     return f"<:{server_name}:{guild_emojis[name]}>"
 
 
 def _replace_disciplines(guild_id: hikari.Snowflake | None, text: str) -> str:
-    """Replace disciplines text with discord emojis if available."""
     guild_emojis = EMOJIS.get(guild_id, {}) if guild_id else {}
     if not guild_emojis:
         return text
@@ -461,7 +398,7 @@ def _replace_disciplines(guild_id: hikari.Snowflake | None, text: str) -> str:
 
 
 def _ruling_card(match: re.Match[str]) -> str:
-    """A ruling's card token, {id|Name} or bare {Name}, as italics."""
+    """Render {id|Name} or bare {Name} ruling tokens as italics."""
     name = match.group(1)
     card_id, pipe, rest = name.partition("|")
     if pipe and card_id.isdecimal():
@@ -471,7 +408,6 @@ def _ruling_card(match: re.Match[str]) -> str:
 
 
 def _build_embeds(guild_id: hikari.Snowflake | None, card_data: krcg.Card) -> list[hikari.Embed]:
-    """Build the embeds to display a card."""
     codex_url = "https://codex-of-the-damned.org/en/card-search.html?" + urllib.parse.urlencode(
         {"card": card_data.full_name}
     )
@@ -480,7 +416,6 @@ def _build_embeds(guild_id: hikari.Snowflake | None, card_data: krcg.Card) -> li
     if isinstance(card_data, krcg.CryptCard):
         color = COLOR_MAP.get(card_data.clan, color)
     embed = hikari.Embed(title=card_data.unique_name, url=codex_url, color=color)
-    # cache busting
     parsed_url = urllib.parse.urlparse(card_data.url)
     image_url = parsed_url._replace(
         path=f"/bust/{datetime.datetime.now(datetime.UTC):%Y%m%d%H}" + parsed_url.path
@@ -530,18 +465,14 @@ def _build_embeds(guild_id: hikari.Snowflake | None, card_data: krcg.Card) -> li
         if card_data.banned:
             rulings += f"**BANNED since {card_data.banned}**\n"
         for ruling in card_data.rulings:
-            # replace cards with simple italics, eg.
-            # {100916|Hidden Lurker} -> *Hidden Lurker*
             ruling_text = re.sub(r"\{([^}]+)\}", _ruling_card, ruling.text)
-            # replace reference with markdown link, eg.
-            # [LSJ 20101010] -> [[LSJ 20101010]](https://googlegroupslink)
             for reference in ruling.references:
                 ruling_text = ruling_text.replace(
                     reference.text, f"[[{reference.label}]]({reference.url})"
                 )
             rulings += f"- {ruling_text}\n"
         rulings = _replace_disciplines(guild_id, rulings)
-        # discord limits field content to 1024
+        # Discord field value limit is 1024.
         if len(rulings) < 1024:
             embed.add_field(name="Rulings", value=rulings, inline=False)
         else:
@@ -564,7 +495,6 @@ def _build_embeds(guild_id: hikari.Snowflake | None, card_data: krcg.Card) -> li
 
 
 def _card(card_id: int) -> krcg.Card:
-    """The card a button names, which upstream may have retired since it was drawn."""
     try:
         return CARDS[card_id]
     except KeyError:
@@ -572,24 +502,13 @@ def _card(card_id: int) -> krcg.Card:
 
 
 def _switch_id(stack: list[int], target: int) -> str:
-    """A switch button: the trail to walk back, then the card to display.
-
-    The oldest frames are the ones dropped at the ceiling — the trail shortens
-    from its far end and the button stays under 100 characters, never a 400.
-    """
+    """Encode trail + target, dropping oldest frames past MAX_FRAMES."""
     frames = (stack + [target])[-MAX_FRAMES:]
     return SWITCH_PREFIX + "".join(f"{card_id:0{ID_WIDTH}d}" for card_id in frames)
 
 
 def _parse_stack(custom_id: str) -> list[int]:
-    """Ancestors then target, the reverse of _switch_id.
-
-    A deploy leaves the previous release's buttons live on open messages for as
-    long as their tokens last, and those spell the trail differently. They are
-    not answerable, but they must say so rather than reach the error funnel.
-    The version is checked first: width and digits alone cannot tell one
-    encoding from another that happens to agree on both.
-    """
+    """Decode switch-1 trail; check version before width/digits to reject old buttons."""
     if not custom_id.startswith(SWITCH_PREFIX):
         raise CommandFailed("This button is out of date: use the completion again!")
     digits = custom_id[len(SWITCH_PREFIX) :]
@@ -604,10 +523,7 @@ def _parse_stack(custom_id: str) -> list[int]:
 def _build_components(
     card_data: krcg.Card, public: bool, stack: list[int] | None = None
 ) -> list[MessageActionRowBuilder]:
-    # one frame short of the ceiling, so < Back is always shorter than a ruling
-    # link and the two can never spell the same custom_id — which they would on
-    # a trail that ping-pongs between two cards, and Discord 400s a duplicate.
-    # switch_card already peels the target off, but the guarantee belongs here
+    # Cap at MAX_FRAMES - 1 so < Back and a ruling link never collide on ping-pong trails.
     stack = (stack or [])[-(MAX_FRAMES - 1) :]
     ret: list[MessageActionRowBuilder] = []
     row = bot.rest.build_message_action_row()
@@ -625,16 +541,13 @@ def _build_components(
         return True
 
     links = set()
-    # "Make public" and "< Back" go in first and so are never the ones dropped:
-    # < Back is the reader's only way back up the trail
+    # Keep Make public and < Back first so they are never dropped.
     if not public:
         add(hikari.ButtonStyle.SUCCESS, f"public-{card_data.id}", "Make public")
-    # the parent is deliberately not added to links: < Back walks up to it while
-    # that card's ruling-link button descends into it, so both are offered
+    # Omit parent from links so both < Back and its ruling link can appear.
     if stack and not public:
         add(hikari.ButtonStyle.PRIMARY, _switch_id(stack[:-1], stack[-1]), "< Back")
-    # a variant is another version of the card on screen, not a step down from
-    # it: it inherits the trail rather than extending it
+    # Variants inherit the trail instead of extending it.
     for variant in sorted(card_data.variants, key=lambda v: v.suffix):
         links.add(variant.id)
         if not add(
@@ -644,8 +557,7 @@ def _build_components(
         ):
             logger.warning("%s: dropped variant buttons, no room", card_data.full_name)
             break
-    # links to cards referenced in rulings start their own row, and are the first
-    # sacrificed: unlike < Back, they are all reachable again through autocomplete
+    # Ruling links start a new row and drop first when space runs out.
     if len(row.components):
         ret.append(row)
         row = bot.rest.build_message_action_row()
@@ -665,7 +577,6 @@ def _build_components(
     return ret
 
 
-#: Response embed color depends on card type / clan
 DEFAULT_COLOR = "#FFFFFF"
 COLOR_MAP = {
     "Master": "#35624E",

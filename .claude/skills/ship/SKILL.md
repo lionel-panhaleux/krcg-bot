@@ -1,6 +1,6 @@
 ---
 name: ship
-description: Execute a board line end to end — pick it, do the work, land the trinity (code + wiki + board line deleted), then spawn the egress reviewer. Use to start or continue work on anything tracked in BOARD.md, and as the default way substantive changes land in this repo.
+description: Execute a board line end to end — pick it, do the work, land the trinity (code + docs + board line deleted), then spawn the egress reviewer on non-docs changes. Use to start or continue work on anything tracked in BOARD.md, and as the default way substantive changes land in this repo.
 ---
 
 # /ship — execute one line
@@ -9,65 +9,60 @@ Arguments, if any, name the line. Otherwise take the **top** line of `BOARD.md`.
 
 ## 1. Claim
 
-Read `BOARD.md` and `wiki/index.md`. If another agent is working `main`, note which line it claimed
-and stay off its files where you can. Announce the line you are taking.
+Read `BOARD.md`, `docs/index.md`, and `docs/principles.md`. Note any parallel agent's WIP or claimed line (see
+`docs/principles.md#commits` for shared-tree rules) and announce the line you are taking.
 
-If the line names a `board/<slug>.md`, read it: it holds the elaborated contract — scope, hazards,
-plan — and it is where any working notes belong for the duration.
+If the line names a `board/<slug>.md`, read it: it holds the elaborated contract — scope, hazards, plan — and it is
+where any working notes belong for the duration.
+
+**Mid-task resume or compaction:** re-read the board line, its `board/<slug>.md` if any, and the touched `docs/` pages
+before continuing.
 
 ## 2. Do the work
 
-Read the wiki pages the line touches before the code — `wiki/discord.md` for anything that talks to
-Discord, `wiki/buttons.md` for anything that draws or answers a button, `wiki/corpus.md` for card
-data. Fan out explorer subagents freely — reading is cheap, and the board is what must stay short,
-not the investigation. Implementation runs on Sonnet by default.
+Read the `docs/` pages the line touches before editing code — and read `docs/hazards.md` before touching anything it
+names (`hikari`/Discord, buttons/expiry, `krcg` loading/couplings, build/release/deploy). Fan out read-only subagents
+freely on a cheap model for exploration.
 
-**Scope grows in place.** When exploration reveals adjacent necessary work that shares the
-abstraction, do it inside this task. Only genuinely separable discoveries go back through `/intake`.
-Never leave the board longer than you found it, minus the line you completed.
+**Scope grows in place.** When exploration reveals adjacent necessary work that shares the abstraction, do it inside this
+task. Only genuinely separable discoveries go back through `/intake`. Never leave the board longer than you found it,
+minus the line you completed.
 
-Hold to `wiki/dogmas.md` while you write: tight and local, no TODOs, comments only for traps, no
-mocks of our own code and no synthetic cards, tests at the boundary.
-
-Pushing, `just release` and any deploy are outward-facing: stop and ask before each.
+Hold to `docs/principles.md` throughout (code, errors, testing budget & live-corpus rules, parallel-agent hygiene).
+Pushing, `just release`, and any deploy are outward-facing: stop and ask the owner before each. Any post-deploy check
+goes to `WATCH.md` rather than holding a `BOARD.md` line open.
 
 ## 3. Land the trinity
 
 One unit of work is **one landing**, all three parts together:
 
-1. **Code** changed and green — `just lint`, `just typecheck` and `just test`. Every claim the work
-   touched has a test, and every test added or changed traces to a claim; a behaviour the wiki leaves
-   ambiguous gets pinned in both. What the suite cannot reach (`wiki/dogmas.md#testing`) is verified
-   the way that section says, and the report says how.
-2. **Wiki** — every page named in the line's doc-impact updated, or the absence justified in a
-   sentence. A pivot is an edit: the wiki never keeps a deprecated fact, git keeps the history. If
-   the work changed a standing decision, the decision line changes here, with one line of rationale
-   only when the rejected alternative is attractive enough that someone would plausibly redo it.
-   Keep the `Status` section of `wiki/product.md` true.
-3. **Board** — delete the line. Delete its `board/<slug>.md` too, unless another line still points at
-   it. Completion is deletion; there is no done section.
+1. **Code** changed and green — `just lint`, `just typecheck`, and `just test`. Every test added or modified traces to a
+   `docs/` claim (curating redundant tests on a budget); unreached paths (`docs/principles.md#testing`) are verified the
+   way that section says and noted in the report.
+2. **`docs/`** — every page named in the line's doc-impact updated, or the absence justified in a sentence. Never keep a
+   deprecated fact (git keeps history); keep `Status` in `docs/product.md` true, and record any newly discovered
+   non-local trap in `docs/hazards.md`.
+3. **Board** — delete the line (and its `board/<slug>.md`, unless another line still points at it). Completion is
+   deletion.
 
-Then commit to `main` (trunk-based, no feature branch). Describe the change itself; `Fixes #N` only
-for a real GitHub issue.
+Commit straight to `main` per `docs/principles.md#commits`, adding a `Friction: <short note>` trailer whenever the task
+hit a second review round, an owner correction/pivot, a surprise, or an unexpected check failure.
 
 ## 4. Egress
 
-Spawn the `egress-reviewer` subagent. It has not seen this conversation, and must not: give it the
-commit range or diff, the board line text you just deleted, and nothing else — it reads `wiki/` and
-the code itself.
+**Docs-only changes skip `egress-reviewer`.** Otherwise, spawn `egress-reviewer` on the **strongest model**, giving it
+only the commit range or diff and the deleted board line text — it reads `docs/` and the code itself with fresh context.
 
-- **Every finding is fixed in this task** — scope grows to take it — then re-run the reviewer on the
-  whole range. Expect first-round scope growth: the reviewer may require the refactoring or deletion
-  *now* rather than as a follow-up line, and that is its job. A finding you judge wrong is not
-  skipped silently: say why in the report. Only a genuinely separable one goes through `/intake`.
-- The cycle closes on **"Looks good."** — a valid and common verdict. After **two** rounds that still
-  raise findings, stop and escalate to the human, compressed to its inflexion point. Do not go to
-  three.
+- **Every finding — blocking or advisory — is fixed in this change**, then re-run `egress-reviewer` on the whole range.
+  If a finding is wrong, argue why in round 2 rather than skipping silently. Only a genuinely separable item goes through
+  `/intake`.
+- The cycle closes on **"Looks good."** After **two** rounds of disagreement, stop and escalate to the owner using the
+  self-contained decision format in `docs/principles.md#talking-to-the-owner`. Do not go to three.
 
 ## 5. Report
 
-Tell the human: the line, what landed, which wiki pages moved, the commits, and each review finding
-with what was done about it. `/upkeep` mines them; three of the same class is a harness problem, not
-a code problem.
-Then bump the counter in `BOARD.md` — `<!-- cycles-since-upkeep: N -->` — by one. At 20, or a month
-after the last `/upkeep`, run `/upkeep`.
+Tell the owner: the line, what landed, which `docs/` pages moved, the commits (including any `Friction:` trailer), and
+each review finding with what was done about it.
+
+Bump `<!-- cycles-since-upkeep: N -->` at the bottom of `BOARD.md` by one. At 20, or a month after the last `/upkeep`,
+run `/upkeep`.

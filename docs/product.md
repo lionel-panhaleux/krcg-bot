@@ -31,7 +31,7 @@ follows the card type, or the clan for a crypt card. It carries:
   italics and references as links. Rulings too long for one field move to further embeds titled
   "… — Rulings";
 - the Dark Pack attribution: footer icon and text, on every answer. Not optional
-  ([dogmas.md](dogmas.md#records)).
+  ([principles.md](principles.md#records)).
 
 **Guild emojis.** The one optional nicety: when a server defines emojis named for disciplines or
 card icons, disciplines and the `[tokens]` in card text render with them. Nothing else is
@@ -51,8 +51,8 @@ commands at once answers "Error: too many commands, wait a bit and try again."; 
 - **No per-server configuration.**
 - **Display and navigation only.** Deck building, tournament tooling and rulings authoring live in
   the sibling projects (`krcg`, archon, the rulings list).
-- **No self-hosting, no PyPI package** — one hosted instance ([dogmas.md](dogmas.md#releases-and-deploys)).
-- **No database**, and no state a restart cannot rebuild ([dogmas.md](dogmas.md#state)).
+- **No self-hosting, no PyPI package** — one hosted instance ([principles.md](principles.md#releases-and-deploys)).
+- **No database**, and no state a restart cannot rebuild ([principles.md](principles.md#state)).
 
 ## Governance
 

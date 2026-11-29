@@ -1,0 +1,64 @@
+# Hazards — non-local traps
+
+Non-local traps across subsystems. Read the section for any subsystem before touching it.
+
+## hikari & Discord interactions
+
+- **`GatewayBot.__init__` parses `DISCORD_TOKEN` at module import.** Importing `krcg_bot` fails without a well-formed
+  token; [`tests/conftest.py`](../tests/conftest.py) assembles one with `".".join(...)` so secret scanners never trip on
+  a token-shaped literal.
+- **HTTP errors map on status alone (`ClientHTTPResponseError`),** never on Discord's JSON error code (401 →
+  `UnauthorizedError`, 404 → `NotFoundError`). Discord's status/code for an expired interaction token is unverified
+  (`50027` appears in the error table without pairing or status) — catch `ClientHTTPResponseError`, never a narrower
+  subclass.
+- **`AutocompleteInteraction` has no `create_initial_response`.** The error funnel in `on_interaction` cannot answer an
+  autocomplete interaction, so autocomplete must never raise.
+- **`hikari` 2.5 validates only that a row's components share a type.** Over-full rows (>5 rows, >5 buttons/row, >80-char
+  label, >100-char `custom_id`) or duplicate `custom_id`s reach Discord and 400 the whole interaction; `_build_components`
+  enforces every ceiling itself.
+
+## Button trails & expiry
+
+Applies to `_switch_id`, `_parse_stack`, `_build_components`, `_expire_components`, and `make_public`.
+
+- **Fixed-width packing with no separator (`switch-1<ids>`).** Card ids pack as 6-digit integers (`ID_WIDTH = 6`): an id
+  outside `0..999999` silently desyncs every frame after it. Both `load_cards()` at startup and a CI test guard this.
+- **Ping-pong duplicate `custom_id` at full depth.** `_build_components` caps the rendered stack at `MAX_FRAMES - 1`: at
+  full depth, `< Back` and a ruling link spell the exact same `custom_id` on a ping-pong trail (`A→B→A→B`, 58
+  mutually-citing pairs in the corpus), which 400s at Discord.
+- **Versioned prefix checked before width/digits.** The 6-char dispatch prefix `switch` never changes so post-deploy
+  open buttons still reach `switch_card` instead of hitting "Command error". Bumping the version char (`switch-1`),
+  checked before width and digits, ensures old-format buttons raise `CommandFailed` rather than parsing as plausible
+  wrong 6-digit ids.
+- **`_expire_components` clock, claim, and races:**
+  - Anchors `token_death` on its own start clock (`_now() + TOKEN_LIFETIME - TOKEN_MARGIN`), never message age —
+    re-arming on an hours-old message holds a fresh 15-minute token.
+  - Claims `EXPIRY[message.id]` before the first `await asyncio.sleep` (`if message.id in EXPIRY: return`) so a concurrent
+    click loses cleanly without touching the winner's entry.
+  - Returns without stripping when `EXPIRY > token_death` — the reader is still active, and the next click re-arms a
+    watcher with a fresh token.
+  - Re-loops if a click pushed `EXPIRY` past `honoured` while `edit_initial_response` was in flight, so newly rendered
+    buttons still expire.
+  - `make_public` leaves `EXPIRY` untouched so any parked watcher exits cleanly via `NotFoundError` instead of getting
+    stranded.
+
+## krcg corpus loading & couplings
+
+- **`krcg.load_online()` swallows every exception.** It falls back silently to local `load()` (cached pickle in
+  `TMPDIR`, then packaged VEKN CSVs), including on `PermissionError` when `/tmp` holds another UID's pickle — pinning a
+  host to a stale corpus while systemd reports `active`. Production sets a private `TMPDIR=/opt/krcg-bot/cache` and
+  `RuntimeMaxSec=1d` (daily restart is the only refresh); [`tests/conftest.py`](../tests/conftest.py) patches all four
+  `load`/`load_local` bindings (`krcg` and `krcg.loader`) to raise so tests never pass against packaged data.
+- **Private couplings guarded by `krcg<6`:** `krcg.models.Variant.Type.BASE` (`Variant` is not in `krcg.__all__`) and
+  `CARDS.search_index.name.search_flat(name, 25)` (`CardDict.complete()` caps at 10, under Discord's 25).
+
+## Build, release & deploy
+
+- **`uv pip install --reinstall` in `ansible/deploy.yml`:** `uv` skips a same-version wheel and still exits 0, which
+  would report success without deploying the wheel.
+- **`uv version --short --color never` in `justfile`:** prevents `FORCE_COLOR` from injecting ANSI codes into git tags.
+- **Non-blocking stdio in Ansible:** Ansible refuses non-blocking stdio (such as an agent shell or `!` in Claude Code);
+  run laptop deploys via `script -q /dev/null just deploy`.
+- **`ansible.cfg` requires `ansible/.vault_pass` on disk** before even `--syntax-check`.
+- **GitHub Actions `production` environment buckets:** mixing up secrets (`DEPLOY_SSH_KEY`, `ANSIBLE_VAULT_PASSWORD`)
+  and variables (`DEPLOY_HOST`, `DEPLOY_HOST_KEY`) fails silently.

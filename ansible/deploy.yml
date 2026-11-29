@@ -1,35 +1,26 @@
 ---
-# Install a release's wheel onto the bot host and restart the unit. Only a
-# GitHub release's wheel is ever deployed: `just deploy [tag]` or deploy.yml
-# download it and pass -e wheel=../dist/<name>.whl (wiki/operations.md#deploy).
-# The token comes from vault.yml; -e discord_token=... overrides it, since
-# extra-vars outrank vars_files.
+# Pass -e wheel=../dist/<name>.whl from a GitHub release; -e discord_token=...
+# overrides vault.yml (extra-vars outrank vars_files).
 - name: Deploy krcg-bot
   hosts: bot
   become: true
-  # nothing here reads a fact, and gathering them would beat the input check to
-  # the connection — an empty DEPLOY_HOST should fail with a sentence, not a
-  # "hostname contains invalid characters" from the connection plugin
+  # Skip facts so an empty DEPLOY_HOST fails at input assert, not in the connection plugin.
   gather_facts: false
 
   vars:
     app_dir: /opt/krcg-bot
     env_dir: /etc/krcg-bot
     env_file: /etc/krcg-bot/env
-    # krcg caches the corpus to a version-keyed file in TMPDIR. Left at /tmp it
-    # is shared with every other user, and one owned by the previous runtime
-    # user is unwritable: krcg swallows that, falls back to reading it, and
-    # serves a stale corpus for good. Give the service its own.
+    # Private TMPDIR: krcg swallows PermissionError on /tmp pickles and serves a stale corpus.
     cache_dir: /opt/krcg-bot/cache
     service_user: krcg-bot
-    #: the corpus refresh interval — a restart is the only one there is
+    # Corpus refresh interval — a restart is the only refresh.
     max_runtime: 1d
-    # the host python is the distro's (3.11 on Debian 12) and the wheel needs
-    # >=3.13: uv fetches the interpreter instead of the host providing it
+    # Distro Python is 3.11; wheel needs >=3.13, so uv fetches it into uv_python_dir.
     python_version: "3.13"
     uv_bin: /usr/local/bin/uv
     uv_version: "0.11.32"
-    # not root's ~/.local/share: the service user has to be able to exec it
+    # Outside root's ~/.local/share so service_user can exec it.
     uv_python_dir: /opt/uv/python
     wheel: ""
 
@@ -134,11 +125,8 @@
         mode: "0644"
       register: shipped
 
-    # only when the artifact actually changed: a converge that installs nothing
-    # must not restart the gateway, which kills the buttons on live messages
-    # --reinstall or nothing happens: uv (like pip) skips a wheel whose version
-    # is already installed and still exits 0, so a same-version deploy would
-    # report success and leave the old code running
+    # Restart only when wheel/token/unit changes; --reinstall is required because
+    # uv skips a same-version wheel and still exits 0.
     - name: Install the wheel
       ansible.builtin.command:
         cmd: >-
