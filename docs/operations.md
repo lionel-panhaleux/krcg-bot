@@ -25,8 +25,14 @@ Python ≥ 3.13, `uv_build` backend, src layout. Runtime dependencies: `aiohttp`
 - `DISCORD_TOKEN` — the bot token. `.env` (git-ignored) carries the shared development secrets, sops-encrypted in the
   repo: `sops -d ansible/secrets/dev.sops.env > .env` (with `SOPS_AGE_SSH_PRIVATE_KEY_FILE` pointing at your recipient
   SSH key if it is not `~/.ssh/id_ed25519`). Run the dev bot against a test guild, never with the production token.
-- `LLM_API_KEY` — API key for LLM calls, carried alongside `DISCORD_TOKEN` in `ansible/secrets/dev.sops.env` (dev) and
-  `ansible/secrets/deploy.sops.yaml` (production `/etc/krcg-bot/env`).
+- `LLM_API_KEY` — API key for OpenAI-compatible `/chat/completions` calls used by forum rulings answers, carried
+  alongside `DISCORD_TOKEN` in `ansible/secrets/dev.sops.env` (dev) and `ansible/secrets/deploy.sops.yaml` (production
+  `/etc/krcg-bot/env`). Leaving it unset disables rulings answers and degrades to card embeds alone.
+- `LLM_BASE_URL` — optional OpenAI-compatible API base URL (default
+  `https://generativelanguage.googleapis.com/v1beta/openai`).
+- `LLM_MODEL` — optional model name (default `gemini-3.5-flash-lite`).
+- `LLM_REASONING_EFFORT` — optional `reasoning_effort` value sent to `/chat/completions` (default `medium`; set empty
+  to omit the field).
 - `PYTHONOPTIMIZE` — set (production sets `1`), `__debug__` is false and logging is INFO; unset, logging is DEBUG,
   every query included.
 - `KRCG_BOT_STATE` — path to the JSON file storing opted-in forum channel IDs (default `state.json` in the working

@@ -56,6 +56,17 @@ Applies to `_switch_id`, `_parse_stack`, `_build_components`, `_expire_component
 - **Private couplings guarded by `krcg<6`:** `krcg.models.Variant.Type.BASE` (`Variant` is not in `krcg.__all__`) and
   `CARDS.search_index.name.search_flat(name, 25)` (`CardDict.complete()` caps at 10, under Discord's 25).
 
+## Forum rulings answers (Primogen MCP & LLM)
+
+- **Streamable HTTP MCP headers & framing:** `https://mcp.krcg.org/mcp` expects
+  `Accept: application/json, text/event-stream` on JSON-RPC POSTs and may respond with either `application/json` or
+  `text/event-stream` (`data:` lines).
+- **Card embeds post first; LLM/MCP failures never block them:** `on_message` posts matched card embeds before calling
+  Primogen MCP and `/chat/completions`. Unset `LLM_API_KEY` short-circuits before MCP; `429`/`503`, timeouts, malformed
+  payloads, and `NO_RULES_QUESTION` all return `None` without raising.
+- **Embed description ceiling:** an LLM response can exceed Discord's 4096-character embed description limit;
+  `_build_answer_embed` truncates at `MAX_EMBED_DESCRIPTION` so Discord never 400s.
+
 ## Build, release & deploy
 
 - **`uv pip install --reinstall` in `ansible/deploy.yml`:** `uv` skips a same-version wheel and still exits 0, which

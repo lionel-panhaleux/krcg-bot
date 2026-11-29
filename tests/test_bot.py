@@ -1,11 +1,14 @@
 """Card output checked against Discord limits and corpus shape (never card text)."""
 
 import asyncio
+import contextlib
 import inspect
 import re
+import socket
 import typing
 import urllib.parse
 
+import aiohttp.web
 import hikari
 import krcg
 import krcg.models
@@ -610,3 +613,137 @@ def test_forum_batch_embeds_hold_discord_limits(cards):
         assert embed_length(batch) <= EMBED_TOTAL
     expected_total = sum(len(krcg_bot._build_embeds(None, c)) for c in heavy)
     assert sum(len(b) for b in batches) == expected_total
+
+
+@contextlib.asynccontextmanager
+async def _local_http(routes: dict[str, typing.Callable]):
+    app = aiohttp.web.Application()
+    for path, handler in routes.items():
+        app.router.add_post(path, handler)
+    runner = aiohttp.web.AppRunner(app)
+    await runner.setup()
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    site = aiohttp.web.SockSite(runner, sock)
+    await site.start()
+    try:
+        yield f"http://127.0.0.1:{port}"
+    finally:
+        await runner.cleanup()
+
+
+def test_forum_answer_embed_holds_discord_limits():
+    """Rulings answer embeds respect Discord title, description, and total-char ceilings."""
+    for text in (
+        "Yes. [LSJ 20020501](https://usenet.krcg.org/t/M1snoR2msbQ/#m0)",
+        ("Sentence about a ruling. " * 250).strip(),
+        "x" * (DESCRIPTION + 500),
+    ):
+        embed = krcg_bot._build_answer_embed(text)
+        assert len(embed.title or "") <= TITLE
+        assert len(embed.description or "") <= DESCRIPTION
+        assert embed_length([embed]) <= EMBED_TOTAL
+        assert embed.footer and embed.footer.text
+        if len(text) > DESCRIPTION:
+            assert (embed.description or "").endswith("…")
+
+
+def test_forum_rules_answer_skips_when_api_key_unset(monkeypatch):
+    """Unset LLM_API_KEY skips both MCP and LLM calls and degrades to card embeds alone."""
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    monkeypatch.setattr(krcg_bot, "PRIMOGEN_MCP_URL", "http://127.0.0.1:1/unreachable")
+    assert asyncio.run(krcg_bot._answer_rules_question("Timing?", "Does it work?", [])) is None
+
+
+def test_forum_rules_answer_grounded_and_no_rules_question_skip(monkeypatch, cards):
+    """One vtes_rules_case call + one chat/completions call; NO_RULES_QUESTION skips posting."""
+    card = find(cards, lambda c: True)
+    seen: dict[str, list[dict[str, typing.Any]]] = {"mcp": [], "llm": []}
+    llm_reply = "Yes, per [LSJ 20020501](https://usenet.krcg.org/t/example)."
+
+    async def mcp_handler(request: aiohttp.web.Request) -> aiohttp.web.Response:
+        seen["mcp"].append(await request.json())
+        return aiohttp.web.json_response(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": {"content": [{"type": "text", "text": "# Rulings\nSample evidence."}]},
+            }
+        )
+
+    async def llm_handler(request: aiohttp.web.Request) -> aiohttp.web.Response:
+        seen["llm"].append(await request.json())
+        assert request.headers.get("Authorization") == "Bearer test-key"
+        return aiohttp.web.json_response(
+            {"choices": [{"message": {"role": "assistant", "content": llm_reply}}]}
+        )
+
+    async def run() -> None:
+        nonlocal llm_reply
+        async with _local_http({"/mcp": mcp_handler, "/chat/completions": llm_handler}) as base:
+            monkeypatch.setattr(krcg_bot, "PRIMOGEN_MCP_URL", f"{base}/mcp")
+            monkeypatch.setenv("LLM_BASE_URL", base)
+            monkeypatch.setenv("LLM_API_KEY", "test-key")
+            monkeypatch.delenv("LLM_MODEL", raising=False)
+            monkeypatch.delenv("LLM_REASONING_EFFORT", raising=False)
+
+            answer = await krcg_bot._answer_rules_question("Rules question", "Body text", [card])
+            assert answer == llm_reply
+            assert len(seen["mcp"]) == 1
+            assert seen["mcp"][0]["params"]["name"] == "vtes_rules_case"
+            assert seen["mcp"][0]["params"]["arguments"]["cards"] == [card.unique_name]
+            assert len(seen["llm"]) == 1
+            assert seen["llm"][0]["model"] == "gemini-3.5-flash-lite"
+            assert seen["llm"][0]["reasoning_effort"] == "medium"
+
+            llm_reply = "NO_RULES_QUESTION"
+            skipped = await krcg_bot._answer_rules_question("Trade binder", "Looking for cards", [])
+            assert skipped is None
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("status", [429, 503])
+def test_forum_rules_answer_degrades_on_http_error(monkeypatch, status):
+    """429/503 from the LLM endpoint degrades cleanly to None instead of raising."""
+
+    async def mcp_handler(request: aiohttp.web.Request) -> aiohttp.web.Response:
+        return aiohttp.web.json_response(
+            {"jsonrpc": "2.0", "id": 1, "result": {"content": [{"type": "text", "text": "case"}]}}
+        )
+
+    async def llm_handler(request: aiohttp.web.Request) -> aiohttp.web.Response:
+        return aiohttp.web.Response(status=status, text="quota/unavailable")
+
+    async def run() -> None:
+        async with _local_http({"/mcp": mcp_handler, "/chat/completions": llm_handler}) as base:
+            monkeypatch.setattr(krcg_bot, "PRIMOGEN_MCP_URL", f"{base}/mcp")
+            monkeypatch.setenv("LLM_BASE_URL", base)
+            monkeypatch.setenv("LLM_API_KEY", "test-key")
+            assert await krcg_bot._answer_rules_question("Q", "Body", []) is None
+
+    asyncio.run(run())
+
+
+def test_forum_rules_answer_degrades_on_timeout(monkeypatch):
+    """Timeouts on the LLM endpoint degrade cleanly to None."""
+
+    async def mcp_handler(request: aiohttp.web.Request) -> aiohttp.web.Response:
+        return aiohttp.web.json_response(
+            {"jsonrpc": "2.0", "id": 1, "result": {"content": [{"type": "text", "text": "case"}]}}
+        )
+
+    async def llm_handler(request: aiohttp.web.Request) -> aiohttp.web.Response:
+        await asyncio.sleep(0.5)
+        return aiohttp.web.json_response({"choices": [{"message": {"content": "late"}}]})
+
+    async def run() -> None:
+        async with _local_http({"/mcp": mcp_handler, "/chat/completions": llm_handler}) as base:
+            monkeypatch.setattr(krcg_bot, "PRIMOGEN_MCP_URL", f"{base}/mcp")
+            monkeypatch.setattr(krcg_bot, "LLM_TIMEOUT", 0.05)
+            monkeypatch.setenv("LLM_BASE_URL", base)
+            monkeypatch.setenv("LLM_API_KEY", "test-key")
+            assert await krcg_bot._answer_rules_question("Q", "Body", []) is None
+
+    asyncio.run(run())

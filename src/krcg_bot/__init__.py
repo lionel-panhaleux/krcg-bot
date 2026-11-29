@@ -42,7 +42,26 @@ LABEL_MAX = 80
 CUSTOM_ID_MAX = 100
 MAX_EMBEDS = 10
 MAX_EMBED_CHARS = 6000
+MAX_EMBED_DESCRIPTION = 4096
 MAX_FORUM_CARDS = 5
+
+PRIMOGEN_MCP_URL = "https://mcp.krcg.org/mcp"
+DEFAULT_LLM_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
+DEFAULT_LLM_MODEL = "gemini-3.5-flash-lite"
+DEFAULT_LLM_REASONING_EFFORT = "medium"
+NO_RULES_QUESTION = "NO_RULES_QUESTION"
+MCP_TIMEOUT = 20.0
+LLM_TIMEOUT = 30.0
+_RULES_SYSTEM_PROMPT = (
+    "You answer Vampire: The Eternal Struggle (VTES) rules questions posted in a Discord forum. "
+    "Base your answer strictly on the Primogen rules case provided below; never invent rulings, "
+    "card text, or citations. "
+    f"If the post is not a VTES rules question, reply with `{NO_RULES_QUESTION}` and nothing else. "
+    "Otherwise give a short, direct answer (1-3 brief paragraphs or concise bullets, well under "
+    "2000 characters) citing the relevant rulings or rules sections from the case using markdown "
+    "links when URLs are provided. If the provided sources do not settle part of the question, "
+    "say so plainly."
+)
 
 # Common 5+ char English words that are also 1-word card names: require capitalization.
 _COMMON_SINGLE_WORDS = frozenset(
@@ -123,7 +142,8 @@ async def on_ready(event: hikari.StartedEvent) -> None:
             )
         ),
         bot.rest.slash_command_builder(
-            "forum", "Enable or disable automatic card embeds on new forum threads"
+            "forum",
+            "Enable or disable automatic card embeds and rulings answers on new forum threads",
         )
         .set_default_member_permissions(hikari.Permissions.MANAGE_CHANNELS)
         .add_option(
@@ -949,6 +969,129 @@ async def forum(
     )
 
 
+def _parse_mcp_payload(content_type: str, body: str) -> dict[str, typing.Any]:
+    if "text/event-stream" in content_type:
+        for line in body.splitlines():
+            if line.startswith("data:"):
+                return json.loads(line[5:].strip())
+        raise ValueError("Empty SSE response from MCP")
+    return json.loads(body)
+
+
+async def _fetch_rules_case(
+    session: aiohttp.ClientSession, question: str, cards: list[krcg.Card]
+) -> str | None:
+    arguments: dict[str, typing.Any] = {"question": question}
+    if cards:
+        arguments["cards"] = [c.unique_name for c in cards[:10]]
+    payload = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": "vtes_rules_case", "arguments": arguments},
+    }
+    headers = {
+        "Accept": "application/json, text/event-stream",
+        "Content-Type": "application/json",
+    }
+    async with session.post(
+        PRIMOGEN_MCP_URL,
+        json=payload,
+        headers=headers,
+        timeout=aiohttp.ClientTimeout(total=MCP_TIMEOUT),
+    ) as resp:
+        if resp.status != 200:
+            logger.warning("Primogen MCP returned HTTP %s", resp.status)
+            return None
+        data = _parse_mcp_payload(resp.headers.get("Content-Type", ""), await resp.text())
+    if data.get("error"):
+        logger.warning("Primogen MCP error: %s", data["error"])
+        return None
+    result = data.get("result") or {}
+    if result.get("isError"):
+        logger.warning("Primogen vtes_rules_case returned tool error")
+        return None
+    parts = [
+        part["text"]
+        for part in result.get("content", [])
+        if isinstance(part, dict)
+        and part.get("type") == "text"
+        and isinstance(part.get("text"), str)
+    ]
+    text = "\n\n".join(parts).strip()
+    return text or None
+
+
+async def _ask_llm(session: aiohttp.ClientSession, question: str, rules_case: str) -> str | None:
+    api_key = os.getenv("LLM_API_KEY")
+    if not api_key:
+        return None
+    base_url = (os.getenv("LLM_BASE_URL") or DEFAULT_LLM_BASE_URL).rstrip("/")
+    model = os.getenv("LLM_MODEL") or DEFAULT_LLM_MODEL
+    reasoning_effort = os.getenv("LLM_REASONING_EFFORT", DEFAULT_LLM_REASONING_EFFORT).strip()
+    payload: dict[str, typing.Any] = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": _RULES_SYSTEM_PROMPT},
+            {
+                "role": "user",
+                "content": f"Forum post:\n{question}\n\nPrimogen rules case:\n{rules_case}",
+            },
+        ],
+    }
+    if reasoning_effort:
+        payload["reasoning_effort"] = reasoning_effort
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    }
+    async with session.post(
+        f"{base_url}/chat/completions",
+        json=payload,
+        headers=headers,
+        timeout=aiohttp.ClientTimeout(total=LLM_TIMEOUT),
+    ) as resp:
+        if resp.status != 200:
+            logger.warning("LLM endpoint returned HTTP %s", resp.status)
+            return None
+        data = await resp.json()
+    content = data["choices"][0]["message"]["content"]
+    if not isinstance(content, str):
+        return None
+    answer = content.strip()
+    if not answer or answer.strip(" .`*\"'") == NO_RULES_QUESTION:
+        return None
+    return answer
+
+
+async def _answer_rules_question(title: str, body: str, cards: list[krcg.Card]) -> str | None:
+    """Return a short grounded rules answer via Primogen MCP + LLM, or None on skip/failure."""
+    if not os.getenv("LLM_API_KEY"):
+        return None
+    question = "\n\n".join(part for part in (title.strip(), body.strip()) if part)
+    if not question:
+        return None
+    try:
+        async with aiohttp.ClientSession() as session:
+            rules_case = await _fetch_rules_case(session, question, cards)
+            if not rules_case:
+                return None
+            return await _ask_llm(session, question, rules_case)
+    except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, IndexError, TypeError):
+        logger.warning("Grounded rulings answer failed; degrading to card embeds", exc_info=True)
+        return None
+
+
+def _build_answer_embed(answer: str) -> hikari.Embed:
+    description = answer.strip()
+    if len(description) > MAX_EMBED_DESCRIPTION:
+        head, _ = _split_text(description, MAX_EMBED_DESCRIPTION - 1)
+        description = head.rstrip() + "…"
+    embed = hikari.Embed(title="Rulings Answer", description=description, color=DEFAULT_COLOR)
+    embed.set_footer("Grounded in Primogen (mcp.krcg.org) · AI-summarized — verify cited rulings")
+    return embed
+
+
 @bot.listen()
 async def on_message(event: hikari.GuildMessageCreateEvent) -> None:
     # Opening post of a forum thread shares its ID with the thread; replies do not.
@@ -969,15 +1112,22 @@ async def on_message(event: hikari.GuildMessageCreateEvent) -> None:
         or channel.parent_id not in FORUM_CHANNELS
     ):
         return
-    matched = _extract_cards(channel.name or "", event.content or "")
-    if not matched:
-        return
+    title = channel.name or ""
+    body = event.content or ""
+    matched = _extract_cards(title, body)
     for batch in _batch_embeds(event.guild_id, matched):
         try:
             await bot.rest.create_message(event.channel_id, embeds=batch)
         except hikari.ClientHTTPResponseError:
             logger.warning("Failed to post forum embeds in thread %s", event.channel_id)
             return
+    answer = await _answer_rules_question(title, body, matched)
+    if not answer:
+        return
+    try:
+        await bot.rest.create_message(event.channel_id, embeds=[_build_answer_embed(answer)])
+    except hikari.ClientHTTPResponseError:
+        logger.warning("Failed to post rulings answer in thread %s", event.channel_id)
 
 
 COMMANDS_TO_REGISTER = {
