@@ -769,24 +769,20 @@ def _build_card_index() -> None:
     ]
 
 
-def _scan_exact(text: str, *, is_title: bool) -> tuple[list[krcg.Card], set[int]]:
-    """Longest-match exact scan; returns matched cards and consumed token indices."""
-    raw_tokens = list(re.finditer(r"[A-Za-z0-9\u00C0-\u024F]+", text))
+def _scan_exact(text: str, *, is_title: bool) -> tuple[list[krcg.Card], str]:
+    """Longest-match exact scan; returns matched cards and text with matched spans blanked."""
+    # Replace trademark markers with equal-length spaces to preserve offsets for capitalization checks.
+    cleaned = re.sub(r"\(tm\)|™", lambda m: " " * len(m.group(0)), text, flags=re.IGNORECASE)
     words: list[str] = []
     spans: list[tuple[int, int, str]] = []
-    for match in raw_tokens:
+    for match in re.finditer(r"[A-Za-z0-9\u00C0-\u024F]+", cleaned):
         raw = match.group(0)
-        norm = _normalize_words(raw)
-        if len(norm) == 1:
-            words.append(norm[0])
+        for part in _normalize_words(raw):
+            words.append(part)
             spans.append((match.start(), match.end(), raw))
-        else:
-            for part in norm:
-                words.append(part)
-                spans.append((match.start(), match.end(), raw))
 
     found: list[krcg.Card] = []
-    consumed: set[int] = set()
+    chars = list(cleaned)
     i = 0
     n = len(words)
     while i < n:
@@ -804,15 +800,17 @@ def _scan_exact(text: str, *, is_title: bool) -> tuple[list[krcg.Card], set[int]
                         continue
                     # In body text, require mid-sentence capitalization to avoid sentence-start words.
                     if not is_title:
-                        before = text[:start].rstrip()
+                        before = cleaned[:start].rstrip()
                         if not before or before[-1] in ".!?\n":
                             continue
             found.extend(candidates)
-            consumed.update(range(i, i + length))
+            span_start = spans[i][0]
+            span_end = spans[i + length - 1][1]
+            chars[span_start:span_end] = [" "] * (span_end - span_start)
             matched_len = length
             break
         i += matched_len or 1
-    return found, consumed
+    return found, "".join(chars)
 
 
 def _fuzzy_candidates(phrase: str, *, allow_prefix: bool) -> list[krcg.Card]:
@@ -824,7 +822,7 @@ def _fuzzy_candidates(phrase: str, *, allow_prefix: bool) -> list[krcg.Card]:
         return []
     if tuple(words) in _CARD_INDEX:
         return _CARD_INDEX[tuple(words)]
-    if allow_prefix and len(joined) >= 5:
+    if allow_prefix:
         prefix = joined + " "
         prefixed = [k for k in _FUZZY_KEYS if k.startswith(prefix)]
         if 1 <= len(prefixed) <= 2:
@@ -852,30 +850,27 @@ def _extract_cards(title: str, body: str = "", *, limit: int = MAX_FORUM_CARDS) 
                 seen.add(item.id)
                 ordered.append(item)
 
-    title_exact, _ = _scan_exact(title, is_title=True)
+    title_exact, remaining_title = _scan_exact(title, is_title=True)
     add_all(title_exact)
-    body_exact, _ = _scan_exact(body, is_title=False)
+    body_exact, remaining_body = _scan_exact(body, is_title=False)
     add_all(body_exact)
 
-    # Check title segments for close typos or unambiguous prefixes (e.g. "Govern + Conditioning").
-    if len(ordered) < limit and title:
-        segments = re.split(r"[+/&,|?\-]|\b(?:vs\.?|and|with)\b", title, flags=re.IGNORECASE)
+    # Check unmatched title segments for close typos or unambiguous prefixes.
+    if len(ordered) < limit and remaining_title.strip():
+        segments = re.split(
+            r"[+/&,|?\-]|\b(?:vs\.?|and|with)\b", remaining_title, flags=re.IGNORECASE
+        )
         for segment in segments:
             if len(ordered) >= limit:
                 break
-            seg_exact, _ = _scan_exact(segment, is_title=True)
-            if not seg_exact:
-                add_all(_fuzzy_candidates(segment, allow_prefix=True))
+            add_all(_fuzzy_candidates(segment, allow_prefix=True))
 
-    # Check capitalized multi-word phrases in body for close typos.
-    if len(ordered) < limit and body:
-        for match in re.finditer(r"\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+)+\b", body):
+    # Check unmatched capitalized multi-word phrases in body for close typos.
+    if len(ordered) < limit and remaining_body.strip():
+        for match in re.finditer(r"\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+)+\b", remaining_body):
             if len(ordered) >= limit:
                 break
-            phrase = match.group(0)
-            phrase_exact, _ = _scan_exact(phrase, is_title=False)
-            if not phrase_exact:
-                add_all(_fuzzy_candidates(phrase, allow_prefix=False))
+            add_all(_fuzzy_candidates(match.group(0), allow_prefix=False))
 
     return ordered[:limit]
 

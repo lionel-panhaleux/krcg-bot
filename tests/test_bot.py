@@ -472,6 +472,29 @@ def test_forum_extract_matches_names_and_variants(cards):
     exact = krcg_bot._extract_cards(multi.unique_name)
     assert [c.id for c in exact] == [multi.id]
 
+    # Trademark markers (™ and (TM)) normalize cleanly without splitting the card name.
+    tm_card = find(cards, lambda c: "™" in c.printed_name)
+    for variant_text in (
+        tm_card.printed_name,
+        tm_card.printed_name.replace("™", "(TM)"),
+        tm_card.printed_name.replace("™", ""),
+    ):
+        assert [c.id for c in krcg_bot._extract_cards("", f"Can I play {variant_text}?")] == [
+            tm_card.id
+        ]
+
+    # Exact-matched card names with separators must not spawn spurious fuzzy matches.
+    for pred in (
+        lambda c: ", " in c.printed_name and not c.variants,
+        lambda c: " and " in c.printed_name and not c.variants,
+        lambda c: " of " in c.printed_name and len(c.printed_name.split()) >= 4 and not c.variants,
+    ):
+        sep_card = find(cards, pred)
+        assert [c.id for c in krcg_bot._extract_cards(sep_card.printed_name)] == [sep_card.id]
+        assert [
+            c.id for c in krcg_bot._extract_cards("", f"Question about {sep_card.printed_name} now")
+        ] == [sep_card.id]
+
 
 def test_forum_extract_skips_disciplines_and_lowercase_short_words(cards):
     """Discipline masters never match bare; short single-word cards require capitalization."""

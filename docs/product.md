@@ -16,7 +16,7 @@ that is not a card is refused ephemerally: "Unknown card: use the completion!".
 
 **`/forum action channel`** — admin slash command (`MANAGE_CHANNELS` permission) to `enable` or
 `disable` automatic card embeds on a guild forum channel (`GUILD_FORUM`). Opted-in channel IDs are
-persisted in a local JSON state file (`KRCG_BOT_STATE`, default `state.json`).
+persisted in a local JSON state file ([operations.md](operations.md#environment)).
 
 **Forum auto-post.** When a human opens a new thread in an opted-in forum channel, the bot scans the
 thread title and opening post (never follow-up replies) for card names in free text — no special
