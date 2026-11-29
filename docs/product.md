@@ -23,7 +23,7 @@ thread title and opening post (never follow-up replies) for card names in free t
 syntax. It normalizes accents/punctuation/trademarks, resolves `The`-stripped and comma-prefix short
 forms, includes ambiguous variants and close title typos/prefixes, and skips discipline master cards
 and lowercase short/common prose words. Up to **5** matched cards are posted publicly with their
-normal image + rulings embeds (batched within Discord's 10-embed / 6000-character limits) and **no
+normal image + rulings embeds (batched within [discord.md](discord.md#embeds) limits) and **no
 buttons**.
 
 **Autocomplete.** Up to **25** card full names matching the typed text. Every card in the corpus is

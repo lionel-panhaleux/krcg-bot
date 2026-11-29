@@ -822,13 +822,15 @@ def _fuzzy_candidates(phrase: str, *, allow_prefix: bool) -> list[krcg.Card]:
     if not words:
         return []
     joined = " ".join(words)
-    if len(joined) < 5 or (
-        len(words) == 1 and (words[0] in _COMMON_SINGLE_WORDS or words[0] in _DISCIPLINE_WORDS)
+    if len(words) == 1 and (
+        len(words[0]) < 7 or words[0] in _COMMON_SINGLE_WORDS or words[0] in _DISCIPLINE_WORDS
     ):
+        return []
+    if len(joined) < 5:
         return []
     if tuple(words) in _CARD_INDEX:
         return _CARD_INDEX[tuple(words)]
-    if allow_prefix:
+    if allow_prefix and len(words) >= 2:
         prefix = joined + " "
         prefixed = [k for k in _FUZZY_KEYS if k.startswith(prefix)]
         if 1 <= len(prefixed) <= 2:

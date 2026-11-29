@@ -548,6 +548,16 @@ def test_forum_extract_skips_disciplines_and_lowercase_short_words(cards):
     }
     assert short.id in {c.id for c in krcg_bot._extract_cards(short.printed_name)}
 
+    # Common separator-split rules titles without card names must not false-trigger.
+    for title in (
+        "Combat - damage resolution",
+        "Stealth vs Intercept",
+        "Minion / Master phase order",
+        "Strike - First Strike timing",
+        "Block attempt and combat",
+    ):
+        assert krcg_bot._extract_cards(title) == [], title
+
 
 def test_forum_extract_fuzzy_typo_in_title(cards):
     """Close typos in a thread title still resolve to the intended card."""
