@@ -21,9 +21,15 @@ recorded **"unverified"**, never "undocumented".
 - **Ephemeral** responses (the `EPHEMERAL` flag) are visible only to the invoking user. [same page]
 - **An autocomplete interaction has no initial response** — only its choices, so autocomplete must never raise
   ([hazards.md](hazards.md#hikari--discord-interactions)). [hikari 2.5, pinned by a test]
-- **Gateway, not an HTTP interactions endpoint.** The gateway dials out, so the dev token runs the real bot from a laptop
-  against a test guild; an interactions endpoint needs a public HTTPS URL Discord can reach. Testability is the whole
-  argument — whether a tunnel answers it is unverified (on the board).
+- **Gateway, not an HTTP interactions endpoint** (settled 2026-11-29). Discord documents local tunneling for HTTP
+  interactions endpoints — `ngrok http` in
+  [getting-started](https://docs.discord.com/developers/quick-start/getting-started) and `cloudflared tunnel` in
+  [building-an-activity](https://docs.discord.com/developers/activities/building-an-activity) — so dev testability is
+  not a blocker. We stay on the Gateway because an HTTP endpoint would add a public HTTPS listener (reverse proxy, TLS,
+  DNS) on gravelines, require Ed25519 signature checks with Discord's routine automated verification
+  ([interactions/overview](https://docs.discord.com/developers/interactions/overview#preparing-for-interactions)), and
+  cannot receive guild events such as `THREAD_CREATE` / `MESSAGE_CREATE`
+  ([webhook-events](https://docs.discord.com/developers/events/webhook-events)).
 
 ## Slash commands
 

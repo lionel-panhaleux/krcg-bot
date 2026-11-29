@@ -18,7 +18,6 @@ Ties break to the smaller line.
 
 ---
 
-- Settle gateway vs HTTP interactions endpoint. Lionel: "there are good tunneling solutions I think discord itself documents to achieve this". Read Discord's current docs whole (the raw `.mdx`) on running an interactions endpoint during development; done when `docs/discord.md` §Interactions states the dated, sourced answer in place of "unverified", and — if it removes the testability objection — the switch is put to Lionel as a principle change (it reshapes the runtime, hosting and `ansible/`). Doc-impact: `discord.md`; `principles.md` only if Lionel switches.
 - Migrate repo secrets from ansible-vault and raw age to sops. Replace ansible/vault.yml, ansible/secrets/vault-pass.age, ansible/secrets/dev-env.age, ansible/secrets/age-recipients.txt, and ansible.cfg's vault_password_file with .sops.yaml + sops-encrypted secret files, update .pre-commit-config.yaml and .github/workflows/deploy.yml (switching GitHub production secret ANSIBLE_VAULT_PASSWORD to SOPS_AGE_KEY); done when sops decrypts the dev .env and deploy token, pre-commit refuses plaintext secrets, and ansible-playbook deploy.yml --syntax-check passes without .vault_pass. Doc-impact: operations.md, hazards.md.
 
-<!-- cycles-since-upkeep: 1 -->
+<!-- cycles-since-upkeep: 2 -->
