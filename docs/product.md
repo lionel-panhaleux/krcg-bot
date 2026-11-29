@@ -83,8 +83,3 @@ commands at once answers "Error: too many commands, wait a bit and try again."; 
 MIT. Issues, discussions and contribution guidelines live in upstream `krcg`, not here — this repo
 is the bot only. Card materials are Paradox Interactive copyrights and trademarks, used with
 permission (Dark Pack).
-
-## Status (2026-09-15)
-
-**4.10** runs on gravelines, deployed by this repo's `deploy.yml` from its GitHub release
-([operations.md](operations.md#deploy)).

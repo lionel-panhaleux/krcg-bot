@@ -40,8 +40,7 @@ One unit of work is **one landing**, all three parts together:
    `docs/` claim (curating redundant tests on a budget); unreached paths (`docs/principles.md#testing`) are verified the
    way that section says and noted in the report.
 2. **`docs/`** — every page named in the line's doc-impact updated, or the absence justified in a sentence. Never keep a
-   deprecated fact (git keeps history); keep `Status` in `docs/product.md` true, and record any newly discovered
-   non-local trap in `docs/hazards.md`.
+   deprecated fact (git keeps history), and record any newly discovered non-local trap in `docs/hazards.md`.
 3. **Board** — delete the line (and its `board/<slug>.md`, unless another line still points at it). Completion is
    deletion.
 

@@ -49,4 +49,5 @@ and deploy procedures live in [`docs/operations.md`](docs/operations.md).
 
 ## Right now
 
-**4.10** runs on gravelines, deployed from its GitHub release. [`docs/product.md`](docs/product.md) holds the state.
+Runs on gravelines, deployed from its latest GitHub release ([`pyproject.toml`](pyproject.toml) and git tags hold the
+version; [`docs/product.md`](docs/product.md) holds the product scope).
