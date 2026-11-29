@@ -38,13 +38,13 @@ and contributions guidelines.
 
 ## Development
 
-`mise run serve` runs the bot against a test guild, reading a `DISCORD_TOKEN` from a
-`.env` file at the root of the repository (ignored by git). The development
-token is shared through the repo, age-encrypted to the keys in
-`ansible/secrets/age-recipients.txt` — decrypt it into place:
+`mise run serve` runs the bot against a test guild, reading `DISCORD_TOKEN` (and
+optional `LLM_API_KEY`) from a `.env` file at the root of the repository (ignored
+by git). The shared development secrets are sops-encrypted to the keys in
+`.sops.yaml` — decrypt them into place:
 
 ```bash
-age -d -i ~/.ssh/<your-key> -o .env ansible/secrets/dev-env.age
+sops -d ansible/secrets/dev.sops.env > .env
 ```
 
 Or use your own bot's token from the

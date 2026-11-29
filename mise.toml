@@ -1,5 +1,6 @@
 [tools]
 python = "3.13"
+sops = "3"
 uv = "0.13"
 
 [tasks.update]
@@ -35,8 +36,8 @@ run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ ! -f .env ]]; then
-    echo "no .env — decrypt the shared dev token:"
-    echo "  age -d -i ~/.ssh/<your-key> -o .env ansible/secrets/dev-env.age"
+    echo "no .env — decrypt the shared dev secrets:"
+    echo "  sops -d ansible/secrets/dev.sops.env > .env"
     exit 1
 fi
 set -a && source .env && set +a && uv run krcg-bot
@@ -57,11 +58,6 @@ else
 fi
 count="$(ls dist/*.whl | wc -l)"
 [[ "${count}" -eq 1 ]] || { echo "expected one wheel on the release, got ${count}"; exit 1; }
-if [[ ! -f ansible/.vault_pass ]]; then
-    echo "no ansible/.vault_pass — decrypt it first:"
-    echo "  age -d -i ~/.ssh/<your-key> -o ansible/.vault_pass ansible/secrets/vault-pass.age"
-    exit 1
-fi
 cd ansible
 uv run --group deploy ansible-playbook deploy.yml -e wheel="$(ls ../dist/*.whl)"
 '''

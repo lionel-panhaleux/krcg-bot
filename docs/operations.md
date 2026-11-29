@@ -1,7 +1,7 @@
 # Operations — laptop to gravelines
 
-Tooling is `mise` + `uv` (`mise.toml` pins Python and `uv`). `mise tasks` lists the tasks. Build, release, and deploy
-traps live on [hazards.md](hazards.md#build-release--deploy).
+Tooling is `mise` + `uv` (`mise.toml` pins Python, `sops`, and `uv`). `mise tasks` lists the tasks. Build, release, and
+deploy traps live on [hazards.md](hazards.md#build-release--deploy).
 
 | | |
 |---|---|
@@ -16,15 +16,17 @@ traps live on [hazards.md](hazards.md#build-release--deploy).
 | `mise run clean` | drop build artifacts and caches |
 
 The pre-commit ruff hooks are `repo: local` running `uv run ruff`: `uv.lock` is the only ruff pin. A pre-commit hook
-also refuses `ansible/vault.yml` without the vault header.
+also refuses any `ansible/secrets/*.sops.*` file that is not fully sops-encrypted.
 
 Python ≥ 3.13, `uv_build` backend, src layout. Runtime dependencies: `aiohttp`, `hikari`, `krcg`, `unidecode`.
 
 ## Environment
 
-- `DISCORD_TOKEN` — the bot token. `.env` (git-ignored) carries the shared development token, age-encrypted in the repo:
-  `age -d -i ~/.ssh/<key> -o .env ansible/secrets/dev-env.age`. Run the dev bot against a test guild, never with the
-  production token.
+- `DISCORD_TOKEN` — the bot token. `.env` (git-ignored) carries the shared development secrets, sops-encrypted in the
+  repo: `sops -d ansible/secrets/dev.sops.env > .env` (with `SOPS_AGE_SSH_PRIVATE_KEY_FILE` pointing at your recipient
+  SSH key if it is not `~/.ssh/id_ed25519`). Run the dev bot against a test guild, never with the production token.
+- `LLM_API_KEY` — API key for LLM calls, carried alongside `DISCORD_TOKEN` in `ansible/secrets/dev.sops.env` (dev) and
+  `ansible/secrets/deploy.sops.yaml` (production `/etc/krcg-bot/env`).
 - `PYTHONOPTIMIZE` — set (production sets `1`), `__debug__` is false and logging is INFO; unset, logging is DEBUG,
   every query included.
 - `KRCG_BOT_STATE` — path to the JSON file storing opted-in forum channel IDs (default `state.json` in the working
@@ -64,9 +66,9 @@ and connects as `deploy` (`DEPLOY_USER` overrides), which needs passwordless sud
   into `/opt/uv/python`; the host's own is 3.11 (Debian 12).
 - system user `krcg-bot`; venv `/opt/krcg-bot/venv`, the wheel installed with `--reinstall`
   ([hazards.md](hazards.md#build-release--deploy)).
-- the token in `/etc/krcg-bot/env` (`root:krcg-bot`, 0640), read by `EnvironmentFile=`: an inline `Environment=` is
-  readable by anyone who can run `systemctl cat`. Neither it nor the unit is written with a backup, so a rotation leaves
-  no old token behind.
+- the secrets (`DISCORD_TOKEN`, `LLM_API_KEY`) in `/etc/krcg-bot/env` (`root:krcg-bot`, 0640), read by
+  `EnvironmentFile=`: an inline `Environment=` is readable by anyone who can run `systemctl cat`. Neither it nor the
+  unit is written with a backup, so a rotation leaves no old secret behind.
 - unit `/etc/systemd/system/krcg-bot.service`: `Restart=always`, `RestartSec=5`, `PYTHONOPTIMIZE=1`,
   `TMPDIR=/opt/krcg-bot/cache` ([hazards.md](hazards.md#krcg-corpus-loading--couplings)), `StateDirectory=krcg-bot`
   with `KRCG_BOT_STATE=/var/lib/krcg-bot/state.json`, and **`RuntimeMaxSec=1d`** —
@@ -79,23 +81,23 @@ makes a crash loop pass through `active`.
 
 ### Secrets
 
-`ansible/vault.yml` holds `discord_token`, committed ansible-vault-encrypted: the repo is public, so it publishes the
-ciphertext of a live token, accepted (2026-07-26). ansible-vault's PBKDF2 is weak against an offline attack, so the vault
-password is long and random. `-e discord_token=…` overrides the vault if that ever stops being acceptable.
+Secrets are encrypted with `sops` (age with SSH ed25519 recipients) under `.sops.yaml` at the repo root:
 
-The vault password is committed age-encrypted as `ansible/secrets/vault-pass.age`, beside the dev token's `dev-env.age`;
-both are readable by the public keys in `ansible/secrets/age-recipients.txt` — one list, so the two cannot drift.
-`ansible.cfg` reads the git-ignored `ansible/.vault_pass` ([hazards.md](hazards.md#build-release--deploy)):
+- `ansible/secrets/deploy.sops.yaml` — production `discord_token` and `llm_api_key`, decrypted on the fly by
+  `ansible/deploy.yml` via `sops -d` (no plaintext secret file on disk). `-e discord_token=…` / `-e llm_api_key=…`
+  override it.
+- `ansible/secrets/dev.sops.env` — shared development `.env` (`DISCORD_TOKEN`, `LLM_API_KEY`, `PYTHONOPTIMIZE`),
+  decrypted locally with `sops -d ansible/secrets/dev.sops.env > .env`.
 
-```shell
-age -d -i ~/.ssh/<key> -o ansible/.vault_pass ansible/secrets/vault-pass.age
-```
+The repo is public, so it publishes ciphertext of live tokens, accepted (2026-07-26). Both files share one recipient
+list in `.sops.yaml`: the owner's personal SSH key (`SOPS_AGE_SSH_PRIVATE_KEY_FILE` on the laptop) and the shared
+`deploy` SSH key provisioned by `server-setup` (`DEPLOY_SSH_KEY` in CI).
 
-Adding a recipient: decrypt, append the public key, then
-`age -R ansible/secrets/age-recipients.txt -o ansible/secrets/vault-pass.age < ansible/.vault_pass` (and the same for
-`dev-env.age`). Removing one only stops future decrypts; revoking for cause means a new vault password, `vault.yml`
-re-encrypted with it, and the CI secret updated.
+Adding or rotating a recipient: update `.sops.yaml`, then run `sops updatekeys ansible/secrets/deploy.sops.yaml` and
+`sops updatekeys ansible/secrets/dev.sops.env`. Removing a recipient only stops future decrypts; revoking for cause
+means rotating the tokens themselves. Rotating the `deploy` key in `server-setup` breaks CI deploys until `.sops.yaml`
+names the new public key and `sops updatekeys` re-encrypts the files ([hazards.md](hazards.md#build-release--deploy)).
 
-CI reads the `production` environment (`DEPLOY_SSH_KEY` and `ANSIBLE_VAULT_PASSWORD` as secrets; `DEPLOY_HOST` and
-`DEPLOY_HOST_KEY` as variables — [hazards.md](hazards.md#build-release--deploy)). `server-setup`'s `just sync` sets all
-but the vault password.
+CI reads the `production` environment (`DEPLOY_SSH_KEY` as secret, used for both SSH and sops via
+`SOPS_AGE_SSH_PRIVATE_KEY_FILE="$HOME/.ssh/id_deploy"`; `DEPLOY_HOST` and `DEPLOY_HOST_KEY` as variables —
+[hazards.md](hazards.md#build-release--deploy)), all synced by `server-setup`'s `deploy_targets.py`.

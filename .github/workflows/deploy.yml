@@ -20,7 +20,7 @@ permissions:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    # DEPLOY_SSH_KEY and ANSIBLE_VAULT_PASSWORD are secrets here; DEPLOY_HOST
+    # DEPLOY_SSH_KEY is a secret here (used for both SSH and sops); DEPLOY_HOST
     # and DEPLOY_HOST_KEY are variables
     environment: production
     timeout-minutes: 15
@@ -31,6 +31,11 @@ jobs:
         uses: astral-sh/setup-uv@v10.1.0
         with:
           python-version: "3.13"
+
+      - name: Install sops
+        run: |
+          sudo curl -sSLo /usr/local/bin/sops https://github.com/getsops/sops/releases/download/v3.13.3/sops-v3.13.3.linux.amd64
+          sudo chmod +x /usr/local/bin/sops
 
       # the release carries the wheel, and this deploys that exact file. Building
       # a second one here would mean two artifacts claiming to be one release —
@@ -48,15 +53,6 @@ jobs:
           count=$(ls dist/*.whl | wc -l)
           [ "$count" -eq 1 ] || { echo "expected one wheel on the release, got $count"; exit 1; }
           ls -l dist/*.whl
-
-      # written to the path ansible.cfg already points at, so CI and the laptop
-      # run one command — there, age-decrypted from secrets/vault-pass.age
-      - name: Write the vault password
-        env:
-          ANSIBLE_VAULT_PASSWORD: ${{ secrets.ANSIBLE_VAULT_PASSWORD }}
-        run: |
-          printf '%s' "$ANSIBLE_VAULT_PASSWORD" > ansible/.vault_pass
-          chmod 600 ansible/.vault_pass
 
       # a YAML-valid typo would otherwise surface on the live host, after the
       # unit has already been overwritten
@@ -82,9 +78,10 @@ jobs:
           DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
           ANSIBLE_PRIVATE_KEY_FILE: ~/.ssh/id_deploy
         run: |
-          uv run --group deploy ansible-playbook deploy.yml \
+          SOPS_AGE_SSH_PRIVATE_KEY_FILE="$HOME/.ssh/id_deploy" \
+            uv run --group deploy ansible-playbook deploy.yml \
             -e wheel="$(ls ../dist/*.whl)"
 
       - name: Drop the credentials
         if: always()
-        run: rm -f ansible/.vault_pass ~/.ssh/id_deploy
+        run: rm -f ~/.ssh/id_deploy

@@ -63,6 +63,9 @@ Applies to `_switch_id`, `_parse_stack`, `_build_components`, `_expire_component
 - **`uv version --short --color never` in `mise.toml`:** prevents `FORCE_COLOR` from injecting ANSI codes into git tags.
 - **Non-blocking stdio in Ansible:** Ansible refuses non-blocking stdio (such as an agent shell or `!` in Claude Code);
   run laptop deploys via `script -q /dev/null mise run deploy`.
-- **`ansible.cfg` requires `ansible/.vault_pass` on disk** before even `--syntax-check`.
-- **GitHub Actions `production` environment buckets:** mixing up secrets (`DEPLOY_SSH_KEY`, `ANSIBLE_VAULT_PASSWORD`)
+- **GitHub Actions `production` environment buckets:** mixing up secrets (`DEPLOY_SSH_KEY`, used for both SSH and sops)
   and variables (`DEPLOY_HOST`, `DEPLOY_HOST_KEY`) fails silently.
+- **`SOPS_AGE_SSH_PRIVATE_KEY_FILE` does not expand `~`:** passing `~/.ssh/id_deploy` in a GitHub Actions `env:` block
+  fails to open the key; expand `$HOME/.ssh/id_deploy` in the `run:` shell instead.
+- **`server-setup` deploy key is a sops recipient:** rotating `DEPLOY_SSH_KEY` in `server-setup` breaks CI secret
+  decryption here until `.sops.yaml` names the new public key and `sops updatekeys` re-encrypts `ansible/secrets/*.sops.*`.
