@@ -20,7 +20,9 @@ Non-local loading traps and private couplings live on [hazards.md](hazards.md#kr
 - Card text marks cards `<Name>` and italics `/like this/`. Ruling text marks cards `{id|Name}` — rendered by the id's
   `unique_name`, so advanced and group variants resolve exactly; the older bare `{Name}` still parses. Every embedded
   name equals its id's `unique_name` today, so rendering the embedded name would pass the suite too.
-- Guild emoji names come from `search_dimensions["discipline"]` plus the bot's icon-name map.
+- Guild emoji names come from `search_dimensions["discipline"]` and their uppercase superior forms (some superior
+  disciplines like `STR`/`MAL` appear only in library card text, not in `search_dimensions`), plus the bot's icon-name
+  map (`EMOJI_NAME_MAP`).
 
 ## Card ids
 

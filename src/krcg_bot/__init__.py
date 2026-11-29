@@ -79,6 +79,7 @@ EMOJI_NAME_MAP: dict[str, str] = {
     "reaction": "REACTION",
     "combat": "COMBAT",
     "political": "POLITICAL ACTION",
+    "reflex": "REFLEX",
     "ally": "ALLY",
     "retainer": "RETAINER",
     "equipment": "EQUIPMENT",
@@ -170,6 +171,14 @@ async def on_ready(event: hikari.StartedEvent) -> None:
             logger.exception("Received unknow command %s", command)
 
 
+def _valid_emoji_names() -> set[str]:
+    disciplines = {d for d in CARDS.search_dimensions["discipline"] if d}
+    # Superior codes like STR/MAL appear only in library card text, not search_dimensions.
+    return (
+        disciplines | {d.upper() for d in disciplines} | set(EMOJI_NAME_MAP) | set(NAME_EMOJI_MAP)
+    )
+
+
 @bot.listen()
 async def on_connected(event: hikari.GuildAvailableEvent) -> None:
     me = bot.get_me()
@@ -177,9 +186,7 @@ async def on_connected(event: hikari.GuildAvailableEvent) -> None:
         logger.info("Logged in %s as %s", event.guild.name, me.username)
     emojis = await bot.rest.fetch_guild_emojis(event.guild.id)
     # emojis named for the convention (flight) or for the card text token (FLIGHT)
-    valid_names = (
-        set(CARDS.search_dimensions["discipline"]) | set(EMOJI_NAME_MAP) | set(NAME_EMOJI_MAP)
-    )
+    valid_names = _valid_emoji_names()
     valid_emojis = [emoji for emoji in emojis if emoji.name in valid_names]
     EMOJIS[event.guild.id] = {
         EMOJI_NAME_MAP.get(emoji.name, emoji.name): emoji.id for emoji in valid_emojis

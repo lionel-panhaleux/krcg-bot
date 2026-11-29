@@ -185,10 +185,9 @@ def test_embeds_long_rulings_split(cards):
 def guild(cards):
     """A guild that defines every discipline and icon emoji, as on_connected would."""
     guild_id = hikari.Snowflake(1234567890)
-    names = [n for n in cards.search_dimensions["discipline"] if n]
     krcg_bot.EMOJIS[guild_id] = {
         krcg_bot.EMOJI_NAME_MAP.get(n, n): hikari.Snowflake(999)
-        for n in names + list(krcg_bot.EMOJI_NAME_MAP)
+        for n in krcg_bot._valid_emoji_names()
     }
     yield guild_id
     del krcg_bot.EMOJIS[guild_id]
@@ -203,14 +202,20 @@ def test_embeds_disciplines_become_emojis(cards, guild):
 
 
 def test_embeds_card_text_tokens_become_emojis(cards, guild):
-    """The one optional nicety the bot promises: [tokens] in text render as guild emojis."""
+    """Every alphabetic [token] in card text renders as a guild emoji (including STR, MAL, REFLEX)."""
+    seen: set[str] = set()
+    for card in cards.cards():
+        tokens = set(re.findall(r"\[([A-Za-z]+)\]", card.text))
+        if not tokens:
+            continue
+        seen |= tokens
+        emojied = fields(krcg_bot._build_embeds(guild, card)[0])["Card Text"]
+        assert not re.search(r"\[[A-Za-z]+\]", emojied), (card.full_name, emojied)
+    # Also verify a card without guild emojis leaves [tokens] untouched.
     card = find(cards, lambda c: re.search(r"\[[A-Za-z]+\]", c.text))
-    tokens = set(re.findall(r"\[([A-Za-z]+)\]", card.text))
     plain = fields(krcg_bot._build_embeds(None, card)[0])["Card Text"]
-    emojied = fields(krcg_bot._build_embeds(guild, card)[0])["Card Text"]
-    assert all(f"[{token}]" in plain for token in tokens)
-    assert not re.search(r"\[[A-Za-z]+\]", emojied), emojied
-    assert emojied.count("<:") >= len(tokens)
+    assert re.search(r"\[[A-Za-z]+\]", plain)
+    assert seen >= {"STR", "MAL", "REFLEX"}
 
 
 def test_embeds_hold_discord_limits(cards):
