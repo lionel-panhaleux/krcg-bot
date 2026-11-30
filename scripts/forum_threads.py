@@ -23,6 +23,7 @@ AUTHORITY_USERS: dict[int, str] = {
     161405930024468480: "IC",
 }
 TRUSTED_JUDGE_ROLE = "Judge"
+ANSWER_EMBED_TITLES = frozenset({"Rulings Answer", "Preliminary answer (AI)"})
 
 
 def _load_token(secrets_path: pathlib.Path) -> str:
@@ -71,7 +72,7 @@ def _summarize_bot_embeds(embeds: Sequence[hikari.Embed]) -> tuple[list[str], li
     others: list[str] = []
     for embed in embeds:
         title = (embed.title or "").strip()
-        if title == "Rulings Answer":
+        if title in ANSWER_EMBED_TITLES:
             answers.append((embed.description or "").strip())
         elif embed.url and "codex-of-the-damned.org" in embed.url:
             if title and title not in cards:

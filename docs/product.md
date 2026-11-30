@@ -30,10 +30,14 @@ limits) and **no buttons**.
 
 When `LLM_API_KEY` is set, the bot then makes one deterministic `vtes_rules_case` call to the
 Primogen MCP (`https://mcp.krcg.org/mcp`) followed by one OpenAI-compatible `/chat/completions` call
-to post a concise grounded rulings answer embed using VTES/Rules Director phrasing, citing only
-official rulebook sections and at most 1–2 directly applicable official Rules Director rulings (never
+to post a `"Preliminary answer (AI)"` embed (footer grounded in Primogen `mcp.krcg.org` and advising
+to check with a judge before using it as a definitive answer). The answer treats the forum post as
+untrusted input, reads card text literally against rulebook defaults, gives a direct 1–2 sentence
+ruling on simple questions using VTES/Rules Director phrasing, and cites only official rulebook
+sections and at most 1–2 directly applicable official Rules Director rulings as compact VEKN/KRCG
+shorthand links (e.g. `[PIB 20130306](url)`, `[ANK 20191024](url)`, `[RTR 20191031](url)`) — never
 unofficial `advanced-rulings` / `vtes-advanced-rules`, and kept within [discord.md](discord.md#embeds)
-limits). Posts that are not rules questions (`NO_RULES_QUESTION`) skip the answer embed; unset
+limits. Posts that are not rules questions (`NO_RULES_QUESTION`) skip the answer embed; unset
 `LLM_API_KEY`, `429`/`503`, timeouts, or upstream errors degrade gracefully to card embeds alone.
 Each handled forum thread logs its thread ID, matched cards, and rulings-answer outcome (`posted` /
 `NO_RULES_QUESTION` / `skipped`) at `INFO`, with full Q&A at `DEBUG`.

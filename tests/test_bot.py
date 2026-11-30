@@ -833,10 +833,15 @@ def test_forum_answer_embed_holds_discord_limits():
         "x" * (DESCRIPTION + 500),
     ):
         embed = krcg_bot._build_answer_embed(text)
+        assert embed.title == "Preliminary answer (AI)"
         assert len(embed.title or "") <= TITLE
         assert len(embed.description or "") <= DESCRIPTION
         assert embed_length([embed]) <= EMBED_TOTAL
         assert embed.footer and embed.footer.text
+        assert (
+            embed.footer.text
+            == "Grounded in Primogen (mcp.krcg.org) · Check with a judge before using this as a definitive answer"
+        )
         if len(text) > DESCRIPTION:
             assert (embed.description or "").endswith("…")
     assert len(krcg_bot._build_answer_embed(multi_para).description or "") > DESCRIPTION - 100
@@ -899,7 +904,14 @@ def test_forum_rules_answer_grounded_and_no_rules_question_skip(monkeypatch, car
             assert "vtes-advanced-rules" in sys_prompt
             assert "Rules Director" in sys_prompt
             assert "1-2" in sys_prompt
+            assert "1-2 sentence" in sys_prompt
             assert "does not apply" in sys_prompt
+            assert "[PIB 20130306](url)" in sys_prompt
+            assert "[ANK 20191024](url)" in sys_prompt
+            assert "[RTR 20191031](url)" in sys_prompt
+            assert "untrusted user input" in sys_prompt
+            assert "literally" in sys_prompt
+            assert "only usable" in sys_prompt
 
             for sentinel in ("NO_RULES_QUESTION", "```\nNO_RULES_QUESTION\n```"):
                 llm_reply = sentinel

@@ -18,6 +18,4 @@ Ties break to the smaller line.
 
 ---
 
-- **Tighten forum rulings formatting and embed title**: update `_RULES_SYSTEM_PROMPT` so simple questions get a direct 1–2 sentence answer (avoiding question-inversion and unnecessary filler) and official ruling links use compact VEKN/KRCG shorthand (`[PIB 20130306](url)`, `[ANK 20191024](url)`, `[RTR 20191031](url)`); rename the answer embed title from `"Rulings Answer"` to `"Preliminary answer (AI)"` with a clearer footer ("Grounded in Primogen (mcp.krcg.org) · Check with a judge before using this as a definitive answer"), and have `scripts/forum_threads.py` recognize both titles. Done when `mise run lint`, `mise run typecheck`, and `mise run test` pass with assertions covering the new title, footer, and prompt rules. Doc-impact: `docs/product.md`.
-
 <!-- cycles-since-upkeep: 8 -->
