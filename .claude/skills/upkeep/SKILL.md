@@ -5,8 +5,8 @@ description: The maintenance loop — guard against rot across docs/, BOARD.md/W
 
 # /upkeep — guard against rot
 
-Three surfaces, in this order. Run lint sweeps and transcript/git mining via scripts or cheap read-only subagents so main
-context stays light; bring the strongest judgement to verdicts and proposals.
+Four surfaces, in this order. Run lint sweeps, forum dumps, and transcript/git mining via scripts or cheap read-only
+subagents so main context stays light; bring the strongest judgement to verdicts and proposals.
 
 ## 1. Docs & harness lint
 
@@ -44,7 +44,21 @@ knows line age. Every line gets a verdict, no line skipped twice running:
 The owner owns drops and reordering. Check `gh issue list --repo lionel-panhaleux/krcg-bot` (each open issue gets a
 board line or a reply), and question the frame: are the ranking rules still true? Is the board trending shorter?
 
-## 3. Retrospective
+## 3. Forum-thread feedback
+
+Run `mise run forum-threads 1239559343012319232 --days 30` (official VTES `#❓rules-questions`; omit the channel ID to
+list visible forum channels, or pass `--limit N`) to dump recent active and public-archived threads via Discord REST
+using the sops-decrypted bot token. Hand the dump to a cheap read-only helper if large, and inspect opening posts, bot
+card embeds and rulings answers, reactions, and follow-up `[JUDGE/RD]` replies to surface candidates for `/intake`:
+
+- **Missed or mis-matched cards** — card names the bot failed to detect (e.g. partial vampire names, typos) or false
+  positives it posted.
+- **Prompt or wording friction** — answers that were unclear, overly verbose, off-tone, or drew negative reactions or
+  user pushback.
+- **Judge / Rules Director corrections** — threads where a Judge or Rules Director corrected or superseded the bot's
+  rulings answer, or cited an official ruling/rulebook section the bot missed.
+
+## 4. Retrospective
 
 Mine recent session transcripts and git `Friction:` trailers (`git log -n 40 --grep='^Friction:'` or recent commit
 trailers) using cheap read-only helpers:

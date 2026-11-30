@@ -43,6 +43,10 @@ fi
 set -a && source .env && set +a && uv run krcg-bot
 '''
 
+[tasks.forum-threads]
+description = "Read-only dump of recent public threads from a Discord forum channel"
+run = "uv run python scripts/forum_threads.py"
+
 [tasks.deploy]
 description = "Deploy a released wheel to the bot host (tag defaults to the latest release)"
 depends = ["clean-build"]

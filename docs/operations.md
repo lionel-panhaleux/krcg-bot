@@ -10,6 +10,7 @@ deploy traps live on [hazards.md](hazards.md#build-release--deploy).
 | `mise run typecheck` | `ty check --error-on-warning` |
 | `mise run test` | `uv run pytest` — needs the network: the live KRCG corpus |
 | `mise run serve` | runs the bot locally from `.env` |
+| `mise run forum-threads [channel_id]` | read-only dump of recent active and public-archived threads from a forum channel via `sops` (omit `channel_id` to list visible forums; accepts `--limit`, `--days`, `--max-messages`, `--secrets`) |
 | `mise run release` | on `main`, clean tree: lint, typecheck, test, bump minor, commit `Release X.Y`, tag, push, then `mise run github-release` |
 | `mise run github-release` | builds and publishes the GitHub release with its wheel attached — which fires the deploy |
 | `mise run deploy [tag]` | converges a release's wheel onto the host from the laptop — [Deploy](#deploy) |
@@ -90,8 +91,9 @@ makes a crash loop pass through `active`.
 Secrets are encrypted with `sops` (age with SSH ed25519 recipients) under `.sops.yaml` at the repo root:
 
 - `ansible/secrets/deploy.sops.yaml` — production `discord_token` and `llm_api_key`, decrypted on the fly by
-  `ansible/deploy.yml` via `sops -d` (no plaintext secret file on disk). `-e discord_token=…` / `-e llm_api_key=…`
-  override it.
+  `ansible/deploy.yml` via `sops -d` and read-only by `mise run forum-threads` via
+  `sops -d --extract '["discord_token"]'` (no plaintext secret file on disk). `-e discord_token=…` / `-e llm_api_key=…`
+  override it during deploy; `DISCORD_TOKEN` overrides it for `forum-threads`.
 - `ansible/secrets/dev.sops.env` — shared development `.env` (`DISCORD_TOKEN`, `LLM_API_KEY`, `PYTHONOPTIMIZE`),
   decrypted locally with `sops -d ansible/secrets/dev.sops.env > .env`.
 
