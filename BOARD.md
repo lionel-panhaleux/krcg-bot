@@ -20,4 +20,4 @@ Ties break to the smaller line.
 
 - **Add public forum-thread review to `/upkeep`**: add a read-only `mise` task/script that queries recent active and public-archived threads (opening post, bot embeds/answer, reactions, and follow-up Judge/Rules Director replies) from a specified forum channel via Discord REST using the sops-decrypted bot token (without exposing the token), and add a forum-feedback review step to `.claude/skills/upkeep/SKILL.md` so `/upkeep` surfaces missed cards, prompt/wording friction, or Judge/Rules Director corrections for `/intake`. Done when the task dumps recent threads from the official VTES rulings forum cleanly, `mise run lint`, `mise run typecheck`, and `mise run test` pass, and `/upkeep` documents the review pass. Doc-impact: `docs/operations.md`.
 
-<!-- cycles-since-upkeep: 6 -->
+<!-- cycles-since-upkeep: 7 -->
