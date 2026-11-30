@@ -20,18 +20,23 @@ Opted-in channel IDs are persisted in a local JSON state file ([operations.md](o
 
 **Forum auto-post.** When a human opens a new thread in an opted-in forum channel, the bot scans the
 thread title and opening post (never follow-up replies) for card names in free text — no special
-syntax. It normalizes accents/punctuation/trademarks, resolves `The`-stripped and comma-prefix short
-forms, includes ambiguous variants and close title typos/prefixes, and skips discipline master cards
-and lowercase short/common prose words. Up to **5** matched cards are posted publicly with their
-normal image + rulings embeds (batched within [discord.md](discord.md#embeds) limits) and **no
-buttons**.
+syntax. It normalizes accents/punctuation/trademarks, resolves `The`-stripped forms, multi-word and
+1-word comma prefixes (e.g. vampires omitting trailing nicknames), and unambiguous crypt first names
+derived from the live `krcg` corpus, includes ambiguous variants and close title typos/prefixes, and
+guards against false positives (skipping discipline masters, VTES game terms, non-name prefixes,
+ambiguous first names, and lowercase short/common prose words). Up to **5** matched cards are posted
+publicly with their normal image + rulings embeds (batched within [discord.md](discord.md#embeds)
+limits) and **no buttons**.
 
 When `LLM_API_KEY` is set, the bot then makes one deterministic `vtes_rules_case` call to the
 Primogen MCP (`https://mcp.krcg.org/mcp`) followed by one OpenAI-compatible `/chat/completions` call
-to post a short grounded rulings answer embed citing Primogen rulings and rules sections (kept within
-[discord.md](discord.md#embeds) limits). Posts that are not rules questions (`NO_RULES_QUESTION`)
-skip the answer embed; unset `LLM_API_KEY`, `429`/`503`, timeouts, or upstream errors degrade
-gracefully to card embeds alone.
+to post a concise grounded rulings answer embed using VTES/Rules Director phrasing, citing only
+official rulebook sections and at most 1–2 directly applicable official Rules Director rulings (never
+unofficial `advanced-rulings` / `vtes-advanced-rules`, and kept within [discord.md](discord.md#embeds)
+limits). Posts that are not rules questions (`NO_RULES_QUESTION`) skip the answer embed; unset
+`LLM_API_KEY`, `429`/`503`, timeouts, or upstream errors degrade gracefully to card embeds alone.
+Each handled forum thread logs its thread ID, matched cards, and rulings-answer outcome (`posted` /
+`NO_RULES_QUESTION` / `skipped`) at `INFO`, with full Q&A at `DEBUG`.
 
 **Autocomplete.** Up to **25** card full names matching the typed text. Every card in the corpus is
 offered when its full name is typed. An empty name, or a corpus not yet loaded, answers no choices

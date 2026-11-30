@@ -568,6 +568,170 @@ def test_forum_extract_skips_disciplines_and_lowercase_short_words(cards):
         assert krcg_bot._extract_cards(title) == [], title
 
 
+def test_forum_extract_truncated_names_and_guards(cards):
+    """1-word comma prefixes and unambiguous crypt first names match with false-positive guards."""
+    single_names = {
+        krcg_bot._normalize_words(c.printed_name)[0]
+        for c in cards.cards()
+        if len(krcg_bot._normalize_words(c.printed_name)) == 1
+    }
+    crypt_first_counts: dict[str, set[str]] = {}
+    comma_first_counts: dict[str, set[str]] = {}
+    for c in cards.cards():
+        words = krcg_bot._normalize_words(c.printed_name)
+        if isinstance(c, krcg.CryptCard) and words:
+            crypt_first_counts.setdefault(words[0], set()).add(c.printed_name)
+        if "," in c.printed_name:
+            pre = krcg_bot._normalize_words(c.printed_name.split(",", 1)[0])
+            if len(pre) == 1:
+                comma_first_counts.setdefault(pre[0], set()).add(c.printed_name)
+
+    game_terms = set(krcg_bot._DISCIPLINE_WORDS)
+    for dim in ("type", "discipline", "clan", "sect", "title", "trait"):
+        for val in cards.search_dimensions.get(dim, ()):
+            if val:
+                w = krcg_bot._normalize_words(str(val))
+                if len(w) == 1:
+                    game_terms.add(w[0])
+
+    # 1-word comma prefix (5+ chars, distinctive): matches title and body.
+    comma1_card = find(
+        cards,
+        lambda c: (
+            "," in c.printed_name
+            and c.printed_name.split(",", 1)[0].isascii()
+            and len(krcg_bot._normalize_words(c.printed_name.split(",", 1)[0])) == 1
+            and len(krcg_bot._normalize_words(c.printed_name.split(",", 1)[0])[0]) >= 5
+            and krcg_bot._normalize_words(c.printed_name.split(",", 1)[0])[0] not in single_names
+            and krcg_bot._normalize_words(c.printed_name.split(",", 1)[0])[0] not in game_terms
+            and krcg_bot._normalize_words(c.printed_name.split(",", 1)[0])[0]
+            not in krcg_bot._COMMON_SINGLE_WORDS
+            and krcg_bot._normalize_words(c.printed_name.split(",", 1)[0])[0]
+            not in krcg_bot._NON_NAME_PREFIXES
+        ),
+    )
+    comma1_short = comma1_card.printed_name.split(",", 1)[0]
+    assert comma1_card.id in {c.id for c in krcg_bot._extract_cards(comma1_short)}
+    assert comma1_card.id in {
+        c.id for c in krcg_bot._extract_cards("", f"Can {comma1_short.lower()} play this?")
+    }
+
+    # Unambiguous crypt first name (5+ chars): matches in title and body.
+    crypt5 = find(
+        cards,
+        lambda c: (
+            isinstance(c, krcg.CryptCard)
+            and "," not in c.printed_name
+            and c.printed_name.isascii()
+            and not c.printed_name.startswith('"')
+            and len(c.printed_name.split()) >= 2
+            and len(krcg_bot._normalize_words(c.printed_name.split()[0])) == 1
+            and len(krcg_bot._normalize_words(c.printed_name)[0]) >= 5
+            and len(crypt_first_counts[krcg_bot._normalize_words(c.printed_name)[0]]) == 1
+            and krcg_bot._normalize_words(c.printed_name)[0] not in single_names
+            and krcg_bot._normalize_words(c.printed_name)[0] not in comma_first_counts
+            and krcg_bot._normalize_words(c.printed_name)[0] not in game_terms
+            and krcg_bot._normalize_words(c.printed_name)[0] not in krcg_bot._COMMON_SINGLE_WORDS
+            and krcg_bot._normalize_words(c.printed_name)[0] not in krcg_bot._NON_NAME_PREFIXES
+        ),
+    )
+    first5 = crypt5.printed_name.split()[0]
+    assert crypt5.id in {c.id for c in krcg_bot._extract_cards(f"{first5} ruling")}
+    assert crypt5.id in {c.id for c in krcg_bot._extract_cards("", f"Does {first5} unlock?")}
+
+    # 4-char unambiguous crypt first name: requires capitalization (and mid-sentence in body).
+    crypt4 = find(
+        cards,
+        lambda c: (
+            isinstance(c, krcg.CryptCard)
+            and "," not in c.printed_name
+            and c.printed_name.isascii()
+            and not c.printed_name.startswith('"')
+            and len(c.printed_name.split()) >= 2
+            and len(krcg_bot._normalize_words(c.printed_name.split()[0])) == 1
+            and len(krcg_bot._normalize_words(c.printed_name)[0]) == 4
+            and len(crypt_first_counts[krcg_bot._normalize_words(c.printed_name)[0]]) == 1
+            and krcg_bot._normalize_words(c.printed_name)[0] not in single_names
+            and krcg_bot._normalize_words(c.printed_name)[0] not in comma_first_counts
+            and krcg_bot._normalize_words(c.printed_name)[0] not in game_terms
+            and krcg_bot._normalize_words(c.printed_name)[0] not in krcg_bot._COMMON_SINGLE_WORDS
+            and krcg_bot._normalize_words(c.printed_name)[0] not in krcg_bot._NON_NAME_PREFIXES
+        ),
+    )
+    first4 = crypt4.printed_name.split()[0]
+    assert crypt4.id in {c.id for c in krcg_bot._extract_cards(f"{first4} question")}
+    assert crypt4.id in {c.id for c in krcg_bot._extract_cards("", f"Can {first4} act?")}
+    assert crypt4.id not in {
+        c.id for c in krcg_bot._extract_cards("", f"can {first4.lower()} act?")
+    }
+    assert crypt4.id not in {c.id for c in krcg_bot._extract_cards("", f"{first4} acts first.")}
+
+    # Ambiguous crypt first name (shared by >=2 distinct vampires) never matches bare.
+    ambig = find(
+        cards,
+        lambda c: (
+            isinstance(c, krcg.CryptCard)
+            and c.printed_name.isascii()
+            and len(c.printed_name.split()) >= 2
+            and len(krcg_bot._normalize_words(c.printed_name.split()[0])) == 1
+            and len(krcg_bot._normalize_words(c.printed_name)[0]) >= 5
+            and len(crypt_first_counts[krcg_bot._normalize_words(c.printed_name)[0]]) >= 2
+            and krcg_bot._normalize_words(c.printed_name)[0] not in single_names
+            and krcg_bot._normalize_words(c.printed_name)[0] not in comma_first_counts
+        ),
+    )
+    ambig_first = ambig.printed_name.split()[0]
+    assert krcg_bot._extract_cards(f"{ambig_first} question", f"Can {ambig_first} block?") == []
+
+    # VTES game terms and non-name prefixes never match bare even when capitalized mid-sentence.
+    term_card = find(
+        cards,
+        lambda c: (
+            isinstance(c, krcg.CryptCard)
+            and c.printed_name.isascii()
+            and len(c.printed_name.split()) >= 2
+            and krcg_bot._normalize_words(c.printed_name)[0] in game_terms
+            and krcg_bot._normalize_words(c.printed_name)[0] not in single_names
+        ),
+    )
+    term_word = term_card.printed_name.split()[0]
+    assert term_card.id not in {
+        c.id for c in krcg_bot._extract_cards(f"{term_word} rule", f"Can an {term_word} do this?")
+    }
+
+    non_name_card = find(
+        cards,
+        lambda c: (
+            isinstance(c, krcg.CryptCard)
+            and c.printed_name.isascii()
+            and len(c.printed_name.split()) >= 2
+            and krcg_bot._normalize_words(c.printed_name)[0] in krcg_bot._NON_NAME_PREFIXES
+            and krcg_bot._normalize_words(c.printed_name)[0] != "the"
+            and krcg_bot._normalize_words(c.printed_name)[0] not in single_names
+        ),
+    )
+    non_name_word = non_name_card.printed_name.split()[0].strip('"')
+    assert non_name_card.id not in {
+        c.id
+        for c in krcg_bot._extract_cards(
+            f"{non_name_word} question", f"Can {non_name_word} be used?"
+        )
+    }
+
+    # 1-word comma prefix colliding with an existing 1-word card never hijacks that 1-word card.
+    colliding = find(
+        cards,
+        lambda c: (
+            "," in c.printed_name
+            and c.printed_name.split(",", 1)[0].isascii()
+            and len(krcg_bot._normalize_words(c.printed_name.split(",", 1)[0])) == 1
+            and krcg_bot._normalize_words(c.printed_name.split(",", 1)[0])[0] in single_names
+        ),
+    )
+    colliding_word = colliding.printed_name.split(",", 1)[0]
+    assert colliding.id not in {c.id for c in krcg_bot._extract_cards(colliding_word)}
+
+
 def test_forum_extract_fuzzy_typo_in_title(cards):
     """Close typos in a thread title still resolve to the intended card."""
     card = find(
@@ -657,6 +821,10 @@ def test_forum_rules_answer_skips_when_api_key_unset(monkeypatch):
     monkeypatch.delenv("LLM_API_KEY", raising=False)
     monkeypatch.setattr(krcg_bot, "PRIMOGEN_MCP_URL", "http://127.0.0.1:1/unreachable")
     assert asyncio.run(krcg_bot._answer_rules_question("Timing?", "Does it work?", [])) is None
+    assert asyncio.run(krcg_bot._resolve_rules_question("Timing?", "Does it work?", [])) == (
+        None,
+        "skipped",
+    )
 
 
 def test_forum_rules_answer_grounded_and_no_rules_question_skip(monkeypatch, cards):
@@ -691,21 +859,29 @@ def test_forum_rules_answer_grounded_and_no_rules_question_skip(monkeypatch, car
             monkeypatch.delenv("LLM_MODEL", raising=False)
             monkeypatch.delenv("LLM_REASONING_EFFORT", raising=False)
 
-            answer = await krcg_bot._answer_rules_question("Rules question", "Body text", [card])
-            assert answer == llm_reply
+            answer, outcome = await krcg_bot._resolve_rules_question(
+                "Rules question", "Body text", [card]
+            )
+            assert (answer, outcome) == (llm_reply, "answered")
             assert len(seen["mcp"]) == 1
             assert seen["mcp"][0]["params"]["name"] == "vtes_rules_case"
             assert seen["mcp"][0]["params"]["arguments"]["cards"] == [card.unique_name]
             assert len(seen["llm"]) == 1
             assert seen["llm"][0]["model"] == "gemini-3.5-flash-lite"
             assert seen["llm"][0]["reasoning_effort"] == "medium"
+            sys_prompt = seen["llm"][0]["messages"][0]["content"]
+            assert "advanced-rulings" in sys_prompt
+            assert "vtes-advanced-rules" in sys_prompt
+            assert "Rules Director" in sys_prompt
+            assert "1-2" in sys_prompt
+            assert "does not apply" in sys_prompt
 
             for sentinel in ("NO_RULES_QUESTION", "```\nNO_RULES_QUESTION\n```"):
                 llm_reply = sentinel
-                skipped = await krcg_bot._answer_rules_question(
+                skipped = await krcg_bot._resolve_rules_question(
                     "Trade binder", "Looking for cards", []
                 )
-                assert skipped is None
+                assert skipped == (None, krcg_bot.NO_RULES_QUESTION)
 
     asyncio.run(run())
 

@@ -64,6 +64,9 @@ Applies to `_switch_id`, `_parse_stack`, `_build_components`, `_expire_component
 - **Card embeds post first; LLM/MCP failures never block them:** `on_message` posts matched card embeds before calling
   Primogen MCP and `/chat/completions`. Unset `LLM_API_KEY` short-circuits before MCP; `429`/`503`, timeouts, malformed
   payloads, and `NO_RULES_QUESTION` all return `None` without raising.
+- **Primogen `vtes_rules_case` includes unofficial `the advanced rules` (`[advanced:...]`, `vtes-advanced-rules`):**
+  prompting only against `advanced-rulings` still lets models cite `[advanced:...]`; `_RULES_SYSTEM_PROMPT` must ban
+  those labels explicitly.
 
 ## Build, release & deploy
 

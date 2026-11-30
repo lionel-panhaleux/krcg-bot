@@ -57,26 +57,90 @@ _RULES_SYSTEM_PROMPT = (
     "Base your answer strictly on the Primogen rules case provided below; never invent rulings, "
     "card text, or citations. "
     f"If the post is not a VTES rules question, reply with `{NO_RULES_QUESTION}` and nothing else. "
-    "Otherwise give a short, direct answer (1-3 brief paragraphs or concise bullets, well under "
-    "2000 characters) citing the relevant rulings or rules sections from the case using markdown "
-    "links when URLs are provided. If the provided sources do not settle part of the question, "
-    "say so plainly."
+    "Lead with the direct ruling (e.g. Yes/No) and keep the answer concise (one short paragraph "
+    "or a few brief bullets, ideally under 800 characters) using proper VTES game terms and "
+    "crisp Rules Director phrasing. "
+    "Cite only official rulebook sections and at most 1-2 directly applicable official Rules "
+    "Director rulings (as markdown links when URLs are provided). Never cite unofficial "
+    "`advanced-rulings` / `[advanced:...]` / `the advanced rules` (`vtes-advanced-rules`), and "
+    "never cite a ruling just to say it does not apply. "
+    "If the provided official sources do not settle part of the question, say so plainly."
 )
 
 # Common 5+ char English words that are also 1-word card names: require capitalization.
 _COMMON_SINGLE_WORDS = frozenset(
     {
         "angel",
+        "beast",
         "dodge",
         "flash",
         "haunt",
+        "mercy",
         "pursuit",
         "rebel",
         "rogue",
+        "spleen",
         "surge",
         "swarm",
+        "tears",
         "thing",
         "unity",
+    }
+)
+
+# Titles, honorifics, and non-name English words never registered as 1-word truncated aliases.
+_NON_NAME_PREFIXES = frozenset(
+    {
+        "aunt",
+        "bear",
+        "bloody",
+        "boss",
+        "casino",
+        "coach",
+        "cock",
+        "creamy",
+        "crystal",
+        "cyan",
+        "dame",
+        "dark",
+        "dolphin",
+        "ember",
+        "evil",
+        "fakir",
+        "father",
+        "general",
+        "gold",
+        "goodnight",
+        "handsome",
+        "high",
+        "honest",
+        "jazz",
+        "leaf",
+        "madame",
+        "march",
+        "miller",
+        "mister",
+        "mistress",
+        "morrow",
+        "mother",
+        "neighbor",
+        "papa",
+        "queen",
+        "righteous",
+        "robin",
+        "rose",
+        "scarlet",
+        "scout",
+        "sister",
+        "smallpox",
+        "smudge",
+        "the",
+        "uncle",
+        "violet",
+        "walker",
+        "white",
+        "wise",
+        "wolf",
     }
 )
 
@@ -776,7 +840,8 @@ def _build_card_index() -> None:
             return
         by_key.setdefault(key, {})[card_data.id] = card_data
 
-    for card_data in sorted(CARDS.cards(), key=lambda c: c.id):
+    sorted_cards = sorted(CARDS.cards(), key=lambda c: c.id)
+    for card_data in sorted_cards:
         register(tuple(_normalize_words(card_data.unique_name)), card_data)
         printed = tuple(_normalize_words(card_data.printed_name))
         register(printed, card_data)
@@ -789,14 +854,74 @@ def _build_card_index() -> None:
             if len(prefix) >= 2 and prefix[0] != "the":
                 register(prefix, card_data)
 
+    # Build fuzzy keys from primary names only so truncated 1-word aliases never add fuzzy noise.
+    _FUZZY_KEYS = [
+        " ".join(k)
+        for k in by_key
+        if len(k) >= 2 or (len(k[0]) >= 6 and k[0] not in _COMMON_SINGLE_WORDS)
+    ]
+
+    game_terms: set[str] = set(_DISCIPLINE_WORDS)
+    for dim in ("type", "discipline", "clan", "sect", "title", "trait"):
+        for val in CARDS.search_dimensions.get(dim, ()):
+            if val:
+                words = _normalize_words(str(val))
+                if len(words) == 1:
+                    game_terms.add(words[0])
+
+    # 1-word comma prefixes (e.g. vampires omitting trailing nicknames).
+    comma_names: dict[str, set[str]] = {}
+    comma_cards: dict[str, list[krcg.Card]] = {}
+    for card_data in sorted_cards:
+        if "," in card_data.printed_name:
+            prefix = tuple(_normalize_words(card_data.printed_name.split(",", 1)[0]))
+            if len(prefix) == 1:
+                word = prefix[0]
+                comma_names.setdefault(word, set()).add(card_data.printed_name)
+                comma_cards.setdefault(word, []).append(card_data)
+    for word, matched_cards in comma_cards.items():
+        if (
+            len(word) >= 4
+            and len(comma_names[word]) == 1
+            and (word,) not in by_key
+            and word not in game_terms
+            and word not in _NON_NAME_PREFIXES
+        ):
+            for card_data in matched_cards:
+                register((word,), card_data)
+
+    # Unambiguous crypt first names (all crypt cards sharing the first name have one printed_name).
+    crypt_first_names: dict[str, set[str]] = {}
+    crypt_first_cards: dict[str, list[krcg.Card]] = {}
+    for card_data in sorted_cards:
+        if not isinstance(card_data, krcg.CryptCard):
+            continue
+        words = _normalize_words(card_data.printed_name)
+        if not words:
+            continue
+        crypt_first_names.setdefault(words[0], set()).add(card_data.printed_name)
+        first_token = card_data.printed_name.split(None, 1)[0]
+        if (
+            len(words) >= 2
+            and not first_token.startswith('"')
+            and len(_normalize_words(first_token)) == 1
+        ):
+            crypt_first_cards.setdefault(words[0], []).append(card_data)
+    for word, matched_cards in crypt_first_cards.items():
+        if (
+            len(word) >= 4
+            and len(crypt_first_names[word]) == 1
+            and (word,) not in by_key
+            and word not in game_terms
+            and word not in _NON_NAME_PREFIXES
+            and word not in _COMMON_SINGLE_WORDS
+        ):
+            for card_data in matched_cards:
+                register((word,), card_data)
+
     for key, card_map in by_key.items():
         _CARD_INDEX[key] = list(card_map.values())
     _MAX_NAME_WORDS = max((len(k) for k in _CARD_INDEX), default=0)
-    _FUZZY_KEYS = [
-        " ".join(k)
-        for k in _CARD_INDEX
-        if len(k) >= 2 or (len(k[0]) >= 6 and k[0] not in _COMMON_SINGLE_WORDS)
-    ]
 
 
 def _scan_exact(text: str, *, is_title: bool) -> tuple[list[krcg.Card], str]:
@@ -1071,24 +1196,28 @@ async def _ask_llm(session: aiohttp.ClientSession, question: str, rules_case: st
     if not isinstance(content, str):
         return None
     answer = content.strip()
-    if not answer or NO_RULES_QUESTION in answer:
+    if not answer:
         return None
+    if NO_RULES_QUESTION in answer:
+        return NO_RULES_QUESTION
     return answer
 
 
-async def _answer_rules_question(title: str, body: str, cards: list[krcg.Card]) -> str | None:
-    """Return a short grounded rules answer via Primogen MCP + LLM, or None on skip/failure."""
+async def _resolve_rules_question(
+    title: str, body: str, cards: list[krcg.Card]
+) -> tuple[str | None, str]:
+    """Return (answer, outcome) where outcome is 'answered', NO_RULES_QUESTION, or 'skipped'."""
     if not os.getenv("LLM_API_KEY"):
-        return None
+        return None, "skipped"
     question = "\n\n".join(part for part in (title.strip(), body.strip()) if part)
     if not question:
-        return None
+        return None, "skipped"
     try:
         async with aiohttp.ClientSession() as session:
             rules_case = await _fetch_rules_case(session, question, cards)
             if not rules_case:
-                return None
-            return await _ask_llm(session, question, rules_case)
+                return None, "skipped"
+            answer = await _ask_llm(session, question, rules_case)
     except (
         aiohttp.ClientError,
         TimeoutError,
@@ -1099,7 +1228,18 @@ async def _answer_rules_question(title: str, body: str, cards: list[krcg.Card]) 
         TypeError,
     ):
         logger.warning("Grounded rulings answer failed; degrading to card embeds", exc_info=True)
-        return None
+        return None, "skipped"
+    if answer == NO_RULES_QUESTION:
+        return None, NO_RULES_QUESTION
+    if not answer:
+        return None, "skipped"
+    return answer, "answered"
+
+
+async def _answer_rules_question(title: str, body: str, cards: list[krcg.Card]) -> str | None:
+    """Return a short grounded rules answer via Primogen MCP + LLM, or None on skip/failure."""
+    answer, _ = await _resolve_rules_question(title, body, cards)
+    return answer
 
 
 def _build_answer_embed(answer: str) -> hikari.Embed:
@@ -1136,19 +1276,39 @@ async def on_message(event: hikari.GuildMessageCreateEvent) -> None:
     title = channel.name or ""
     body = event.content or ""
     matched = _extract_cards(title, body)
+    matched_names = [c.unique_name for c in matched]
     for batch in _batch_embeds(event.guild_id, matched):
         try:
             await bot.rest.create_message(event.channel_id, embeds=batch)
         except hikari.ClientHTTPResponseError:
             logger.warning("Failed to post forum embeds in thread %s", event.channel_id)
+            logger.info(
+                "Forum thread %s: cards=%s, answer=skipped",
+                event.channel_id,
+                matched_names,
+            )
             return
-    answer = await _answer_rules_question(title, body, matched)
-    if not answer:
-        return
-    try:
-        await bot.rest.create_message(event.channel_id, embeds=[_build_answer_embed(answer)])
-    except hikari.ClientHTTPResponseError:
-        logger.warning("Failed to post rulings answer in thread %s", event.channel_id)
+    answer, outcome = await _resolve_rules_question(title, body, matched)
+    if answer:
+        try:
+            await bot.rest.create_message(event.channel_id, embeds=[_build_answer_embed(answer)])
+            outcome = "posted"
+        except hikari.ClientHTTPResponseError:
+            logger.warning("Failed to post rulings answer in thread %s", event.channel_id)
+            outcome = "skipped"
+    logger.info(
+        "Forum thread %s: cards=%s, answer=%s",
+        event.channel_id,
+        matched_names,
+        outcome,
+    )
+    logger.debug(
+        "Forum thread %s Q&A: title=%r body=%r answer=%r",
+        event.channel_id,
+        title,
+        body,
+        answer,
+    )
 
 
 COMMANDS_TO_REGISTER = {
