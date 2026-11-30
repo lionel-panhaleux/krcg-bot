@@ -820,7 +820,6 @@ def test_forum_rules_answer_skips_when_api_key_unset(monkeypatch):
     """Unset LLM_API_KEY skips both MCP and LLM calls and degrades to card embeds alone."""
     monkeypatch.delenv("LLM_API_KEY", raising=False)
     monkeypatch.setattr(krcg_bot, "PRIMOGEN_MCP_URL", "http://127.0.0.1:1/unreachable")
-    assert asyncio.run(krcg_bot._answer_rules_question("Timing?", "Does it work?", [])) is None
     assert asyncio.run(krcg_bot._resolve_rules_question("Timing?", "Does it work?", [])) == (
         None,
         "skipped",
@@ -903,7 +902,7 @@ def test_forum_rules_answer_degrades_on_http_error(monkeypatch, status):
             monkeypatch.setattr(krcg_bot, "PRIMOGEN_MCP_URL", f"{base}/mcp")
             monkeypatch.setenv("LLM_BASE_URL", base)
             monkeypatch.setenv("LLM_API_KEY", "test-key")
-            assert await krcg_bot._answer_rules_question("Q", "Body", []) is None
+            assert await krcg_bot._resolve_rules_question("Q", "Body", []) == (None, "skipped")
 
     asyncio.run(run())
 
@@ -926,7 +925,7 @@ def test_forum_rules_answer_degrades_on_timeout(monkeypatch):
             monkeypatch.setattr(krcg_bot, "LLM_TIMEOUT", 0.05)
             monkeypatch.setenv("LLM_BASE_URL", base)
             monkeypatch.setenv("LLM_API_KEY", "test-key")
-            assert await krcg_bot._answer_rules_question("Q", "Body", []) is None
+            assert await krcg_bot._resolve_rules_question("Q", "Body", []) == (None, "skipped")
 
     asyncio.run(run())
 
@@ -956,10 +955,13 @@ def test_forum_rules_answer_handles_sse_and_malformed_payloads(monkeypatch):
             monkeypatch.setattr(krcg_bot, "PRIMOGEN_MCP_URL", f"{base}/mcp")
             monkeypatch.setenv("LLM_BASE_URL", base)
             monkeypatch.setenv("LLM_API_KEY", "test-key")
-            assert await krcg_bot._answer_rules_question("Q", "Body", []) == "Grounded."
+            assert await krcg_bot._resolve_rules_question("Q", "Body", []) == (
+                "Grounded.",
+                "answered",
+            )
 
             for bad in ("null", "[]", '{"result": "oops"}'):
                 mcp_payload = ("application/json", bad)
-                assert await krcg_bot._answer_rules_question("Q", "Body", []) is None
+                assert await krcg_bot._resolve_rules_question("Q", "Body", []) == (None, "skipped")
 
     asyncio.run(run())

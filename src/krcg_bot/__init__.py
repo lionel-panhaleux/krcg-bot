@@ -91,6 +91,7 @@ _COMMON_SINGLE_WORDS = frozenset(
 # Titles, honorifics, and non-name English words never registered as 1-word truncated aliases.
 _NON_NAME_PREFIXES = frozenset(
     {
+        "america",
         "aunt",
         "bear",
         "bloody",
@@ -108,6 +109,7 @@ _NON_NAME_PREFIXES = frozenset(
         "evil",
         "fakir",
         "father",
+        "frere",
         "general",
         "gold",
         "goodnight",
@@ -118,6 +120,7 @@ _NON_NAME_PREFIXES = frozenset(
         "leaf",
         "madame",
         "march",
+        "marchesa",
         "miller",
         "mister",
         "mistress",
@@ -134,6 +137,7 @@ _NON_NAME_PREFIXES = frozenset(
         "sister",
         "smallpox",
         "smudge",
+        "styles",
         "the",
         "uncle",
         "violet",
@@ -1234,12 +1238,6 @@ async def _resolve_rules_question(
     if not answer:
         return None, "skipped"
     return answer, "answered"
-
-
-async def _answer_rules_question(title: str, body: str, cards: list[krcg.Card]) -> str | None:
-    """Return a short grounded rules answer via Primogen MCP + LLM, or None on skip/failure."""
-    answer, _ = await _resolve_rules_question(title, body, cards)
-    return answer
 
 
 def _build_answer_embed(answer: str) -> hikari.Embed:
