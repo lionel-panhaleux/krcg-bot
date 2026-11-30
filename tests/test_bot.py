@@ -602,6 +602,10 @@ def test_forum_extract_truncated_names_and_guards(cards):
             and c.printed_name.split(",", 1)[0].isascii()
             and len(krcg_bot._normalize_words(c.printed_name.split(",", 1)[0])) == 1
             and len(krcg_bot._normalize_words(c.printed_name.split(",", 1)[0])[0]) >= 5
+            and crypt_first_counts.get(
+                krcg_bot._normalize_words(c.printed_name.split(",", 1)[0])[0], set()
+            )
+            <= {c.printed_name}
             and krcg_bot._normalize_words(c.printed_name.split(",", 1)[0])[0] not in single_names
             and krcg_bot._normalize_words(c.printed_name.split(",", 1)[0])[0] not in game_terms
             and krcg_bot._normalize_words(c.printed_name.split(",", 1)[0])[0]
@@ -677,11 +681,33 @@ def test_forum_extract_truncated_names_and_guards(cards):
             and len(krcg_bot._normalize_words(c.printed_name)[0]) >= 5
             and len(crypt_first_counts[krcg_bot._normalize_words(c.printed_name)[0]]) >= 2
             and krcg_bot._normalize_words(c.printed_name)[0] not in single_names
-            and krcg_bot._normalize_words(c.printed_name)[0] not in comma_first_counts
         ),
     )
     ambig_first = ambig.printed_name.split()[0]
     assert krcg_bot._extract_cards(f"{ambig_first} question", f"Can {ambig_first} block?") == []
+
+    # 1-word comma prefix sharing a first name with another vampire also never matches bare.
+    ambig_comma = find(
+        cards,
+        lambda c: (
+            "," in c.printed_name
+            and c.printed_name.split(",", 1)[0].isascii()
+            and len(krcg_bot._normalize_words(c.printed_name.split(",", 1)[0])) == 1
+            and len(krcg_bot._normalize_words(c.printed_name.split(",", 1)[0])[0]) >= 5
+            and len(
+                crypt_first_counts.get(
+                    krcg_bot._normalize_words(c.printed_name.split(",", 1)[0])[0], set()
+                )
+            )
+            >= 2
+            and krcg_bot._normalize_words(c.printed_name.split(",", 1)[0])[0] not in single_names
+        ),
+    )
+    ambig_comma_word = ambig_comma.printed_name.split(",", 1)[0]
+    assert (
+        krcg_bot._extract_cards(f"{ambig_comma_word} question", f"Can {ambig_comma_word} block?")
+        == []
+    )
 
     # VTES game terms and non-name prefixes never match bare even when capitalized mid-sentence.
     term_card = find(

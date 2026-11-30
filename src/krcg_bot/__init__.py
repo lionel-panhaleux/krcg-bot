@@ -92,8 +92,13 @@ _COMMON_SINGLE_WORDS = frozenset(
 _NON_NAME_PREFIXES = frozenset(
     {
         "america",
+        "apache",
         "aunt",
+        "baba",
+        "babalawo",
         "bear",
+        "belle",
+        "blackhorse",
         "bloody",
         "boss",
         "casino",
@@ -103,12 +108,14 @@ _NON_NAME_PREFIXES = frozenset(
         "crystal",
         "cyan",
         "dame",
+        "dancin",
         "dark",
         "dolphin",
         "ember",
         "evil",
         "fakir",
         "father",
+        "frau",
         "frere",
         "general",
         "gold",
@@ -116,9 +123,12 @@ _NON_NAME_PREFIXES = frozenset(
         "handsome",
         "high",
         "honest",
+        "jaggedy",
         "jazz",
         "leaf",
         "madame",
+        "maman",
+        "mambo",
         "march",
         "marchesa",
         "miller",
@@ -129,8 +139,10 @@ _NON_NAME_PREFIXES = frozenset(
         "neighbor",
         "papa",
         "queen",
+        "redbone",
         "righteous",
         "robin",
+        "roman",
         "rose",
         "scarlet",
         "scout",
@@ -138,6 +150,7 @@ _NON_NAME_PREFIXES = frozenset(
         "smallpox",
         "smudge",
         "styles",
+        "tarbaby",
         "the",
         "uncle",
         "violet",
@@ -873,28 +886,7 @@ def _build_card_index() -> None:
                 if len(words) == 1:
                     game_terms.add(words[0])
 
-    # 1-word comma prefixes (e.g. vampires omitting trailing nicknames).
-    comma_names: dict[str, set[str]] = {}
-    comma_cards: dict[str, list[krcg.Card]] = {}
-    for card_data in sorted_cards:
-        if "," in card_data.printed_name:
-            prefix = tuple(_normalize_words(card_data.printed_name.split(",", 1)[0]))
-            if len(prefix) == 1:
-                word = prefix[0]
-                comma_names.setdefault(word, set()).add(card_data.printed_name)
-                comma_cards.setdefault(word, []).append(card_data)
-    for word, matched_cards in comma_cards.items():
-        if (
-            len(word) >= 4
-            and len(comma_names[word]) == 1
-            and (word,) not in by_key
-            and word not in game_terms
-            and word not in _NON_NAME_PREFIXES
-        ):
-            for card_data in matched_cards:
-                register((word,), card_data)
-
-    # Unambiguous crypt first names (all crypt cards sharing the first name have one printed_name).
+    # Collect crypt first names before 1-word comma prefixes so ambiguous first names never bind.
     crypt_first_names: dict[str, set[str]] = {}
     crypt_first_cards: dict[str, list[krcg.Card]] = {}
     for card_data in sorted_cards:
@@ -911,6 +903,30 @@ def _build_card_index() -> None:
             and len(_normalize_words(first_token)) == 1
         ):
             crypt_first_cards.setdefault(words[0], []).append(card_data)
+
+    # 1-word comma prefixes (e.g. vampires omitting trailing nicknames).
+    comma_names: dict[str, set[str]] = {}
+    comma_cards: dict[str, list[krcg.Card]] = {}
+    for card_data in sorted_cards:
+        if "," in card_data.printed_name:
+            prefix = tuple(_normalize_words(card_data.printed_name.split(",", 1)[0]))
+            if len(prefix) == 1:
+                word = prefix[0]
+                comma_names.setdefault(word, set()).add(card_data.printed_name)
+                comma_cards.setdefault(word, []).append(card_data)
+    for word, matched_cards in comma_cards.items():
+        if (
+            len(word) >= 4
+            and len(comma_names[word]) == 1
+            and crypt_first_names.get(word, set()) <= comma_names[word]
+            and (word,) not in by_key
+            and word not in game_terms
+            and word not in _NON_NAME_PREFIXES
+        ):
+            for card_data in matched_cards:
+                register((word,), card_data)
+
+    # Unambiguous crypt first names (all crypt cards sharing the first name have one printed_name).
     for word, matched_cards in crypt_first_cards.items():
         if (
             len(word) >= 4
