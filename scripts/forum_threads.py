@@ -173,9 +173,10 @@ async def _dump_forum(
             continue
         threads_by_id.setdefault(thread.id, thread)
         archived_seen += 1
-        if archived_seen >= archived_cap:
-            break
-        if cutoff is not None and thread.archive_timestamp < cutoff:
+        if cutoff is not None:
+            if thread.archive_timestamp < cutoff:
+                break
+        elif archived_seen >= archived_cap:
             break
 
     threads = sorted(threads_by_id.values(), key=lambda t: int(t.id), reverse=True)

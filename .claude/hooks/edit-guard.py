@@ -83,7 +83,7 @@ def _check_text(label: str, text: str) -> list[str]:
 def _run_cli_check() -> int:
     root = _repo_root()
     violations: list[str] = []
-    for folder in ("src", "tests"):
+    for folder in ("src", "tests", "scripts"):
         base = root / folder
         if not base.is_dir():
             continue
