@@ -49,7 +49,9 @@ board line or a reply), and question the frame: are the ranking rules still true
 Run `mise run forum-threads 1239559343012319232 --days 30` (official VTES `#❓rules-questions`; omit the channel ID to
 list visible forum channels, or pass `--limit N`) to dump recent active and public-archived threads via Discord REST
 using the sops-decrypted bot token. Hand the dump to a cheap read-only helper if large, and inspect opening posts, bot
-card embeds and rulings answers, reactions, and follow-up `[JUDGE/RD]` replies to surface candidates for `/intake`:
+card embeds and rulings answers, reactions, and follow-up replies — weighting authority as `[RD/IC]` (Ankha, Rules
+Director) > `[IC]` (Hugh, BCP CEO) > `[Judge]` (official linked `Judge` role only; ignore `MANUAL-Judge` and
+`Archon-Judge`) — to surface candidates for `/intake`:
 
 - **Missed or mis-matched cards** — card names the bot failed to detect (e.g. partial vampire names, typos) or false
   positives it posted.

@@ -8,7 +8,6 @@ import asyncio
 import datetime
 import os
 import pathlib
-import re
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -18,7 +17,11 @@ import hikari
 DEFAULT_SECRETS = pathlib.Path("ansible/secrets/deploy.sops.yaml")
 DEFAULT_LIMIT = 20
 DEFAULT_MAX_MESSAGES = 50
-AUTHORITY_ROLE_RE = re.compile(r"\b(rules\s*director|judge|ruling|rd)\b", re.IGNORECASE)
+AUTHORITY_USERS: dict[int, str] = {
+    399325185892679691: "RD/IC",
+    472153772328615959: "IC",
+}
+TRUSTED_JUDGE_ROLE = "Judge"
 
 
 def _load_token(secrets_path: pathlib.Path) -> str:
@@ -58,10 +61,6 @@ def _format_reactions(reactions: Sequence[hikari.Reaction]) -> str:
         return ""
     parts = [f"{r.emoji} x{r.count}" for r in reactions]
     return "Reactions: " + ", ".join(parts)
-
-
-def _is_authority_role(role_name: str) -> bool:
-    return bool(AUTHORITY_ROLE_RE.search(role_name))
 
 
 def _summarize_bot_embeds(embeds: Sequence[hikari.Embed]) -> tuple[list[str], list[str], list[str]]:
@@ -130,11 +129,13 @@ async def _fetch_member_roles(
 
 def _format_author(user: hikari.User, roles: Sequence[str]) -> str:
     name = user.global_name or user.username
+    if authority := AUTHORITY_USERS.get(int(user.id)):
+        return f"{name} [{authority}]"
+    if TRUSTED_JUDGE_ROLE in roles:
+        return f"{name} [{TRUSTED_JUDGE_ROLE}]"
     if not roles:
         return name
-    authority = [r for r in roles if _is_authority_role(r)]
-    tag = f" [JUDGE/RD: {', '.join(authority)}]" if authority else f" ({', '.join(roles)})"
-    return f"{name}{tag}"
+    return f"{name} ({', '.join(roles)})"
 
 
 async def _dump_forum(
