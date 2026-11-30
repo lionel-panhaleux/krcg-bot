@@ -50,15 +50,26 @@ Run `mise run forum-threads 1239559343012319232 --days 30` (official VTES `#❓r
 list visible forum channels, or pass `--limit N`) to dump recent active and public-archived threads via Discord REST
 using the sops-decrypted bot token. Hand the dump to a cheap read-only helper if large, and inspect opening posts, bot
 card embeds and rulings answers, reactions, and follow-up replies — weighting authority as `[RD/IC]` (Ankha, Rules
-Director) > `[IC]` (Hugh, BCP CEO) > `[Judge]` (official linked `Judge` role only; ignore `MANUAL-Judge` and
-`Archon-Judge`) — to surface candidates for `/intake`:
+Director) > `[IC]` (Hugh, BCP CEO; Lionel/phoenix) > `[Judge]` (official linked `Judge` role only; ignore
+`MANUAL-Judge` and `Archon-Judge`).
+
+Guard against overtuning by triaging every signal into four buckets before calling `/intake`:
+
+- **Aligned & actionable** → propose via `/intake` (missed/mis-matched cards, clear formatting/citation/UX friction,
+  repeated prompt issues).
+- **Single-thread reasoning miss** → hold back; do not overfit the prompt on one case. Wait for a recurring pattern
+  across multiple threads (matching the "seen twice" rule below) before changing prompt, context, or model.
+- **Misaligned or unaddressable** → drop (e.g. requests contradicting `docs/product.md` scope).
+- **Already fixed on unreleased `main`** → ignore until after the next release.
+
+Signals to look for when triaging:
 
 - **Missed or mis-matched cards** — card names the bot failed to detect (e.g. partial vampire names, typos) or false
   positives it posted.
 - **Prompt or wording friction** — answers that were unclear, overly verbose, off-tone, or drew negative reactions or
   user pushback.
-- **Judge / Rules Director corrections** — threads where a Judge or Rules Director corrected or superseded the bot's
-  rulings answer, or cited an official ruling/rulebook section the bot missed.
+- **Judge / Rules Director corrections** — threads where an IC or Judge corrected or superseded the bot's rulings
+  answer, or cited an official ruling/rulebook section the bot missed.
 
 ## 4. Retrospective
 
